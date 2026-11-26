@@ -1,0 +1,136 @@
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { LLM_TASKS, resolveTaskModel } from "@config/models";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { getSystemStatus } from "@/db/queries/system";
+
+export default function DashboardPage() {
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+        <p className="text-sm text-muted-foreground">
+          Status counts, today&apos;s strong matches and weekly spend arrive with the pipeline milestones.
+        </p>
+      </div>
+      <div className="grid gap-6 md:grid-cols-2">
+        <Suspense fallback={<LoadingCard title="System status" />}>
+          <SystemStatusCard />
+        </Suspense>
+        <Suspense fallback={<LoadingCard title="Model routing" />}>
+          <ModelRoutingCard />
+        </Suspense>
+      </div>
+    </div>
+  );
+}
+
+function LoadingCard({ title }: { title: string }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>Loading…</CardDescription>
+      </CardHeader>
+    </Card>
+  );
+}
+
+async function SystemStatusCard() {
+  // Defer to request time: the DB must never be queried during `next build`.
+  await connection();
+  const status = await getSystemStatus();
+
+  if (!status.ok) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>System status</CardTitle>
+          <CardDescription>
+            <Badge variant="destructive">Database unreachable</Badge>
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          <p>{status.error}</p>
+          <p className="mt-2">
+            Run <code>pnpm db:up</code> and <code>pnpm db:migrate</code>.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const rows = [
+    ["Profile items", status.counts.profileItems],
+    ["Raw jobs", status.counts.jobsRaw],
+    ["Normalized jobs", status.counts.jobs],
+    ["Scores", status.counts.scores],
+    ["Applications", status.counts.applications],
+    ["LLM calls", status.counts.llmCalls],
+  ] as const;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>System status</CardTitle>
+        <CardDescription className="flex gap-2">
+          <Badge>Postgres connected</Badge>
+          <Badge variant={status.pgvectorVersion ? "secondary" : "destructive"}>
+            {status.pgvectorVersion ? `pgvector ${status.pgvectorVersion}` : "pgvector missing"}
+          </Badge>
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableBody>
+            {rows.map(([label, count]) => (
+              <TableRow key={label}>
+                <TableCell>{label}</TableCell>
+                <TableCell className="text-right tabular-nums">{count}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+async function ModelRoutingCard() {
+  // Model choice comes from runtime env vars, so read it per request, not at build time.
+  await connection();
+  const routes = LLM_TASKS.map((task) => resolveTaskModel(task, process.env));
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Model routing</CardTitle>
+        <CardDescription>Which model runs each LLM task (config/models.ts + env).</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Task</TableHead>
+              <TableHead>Model</TableHead>
+              <TableHead>Effort</TableHead>
+              <TableHead className="text-right">Source</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {routes.map((route) => (
+              <TableRow key={route.task}>
+                <TableCell className="font-mono text-xs">{route.task}</TableCell>
+                <TableCell className="font-mono text-xs">{route.model}</TableCell>
+                <TableCell>{route.effort}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{route.source}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}

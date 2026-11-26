@@ -1,0 +1,23 @@
+services:
+  db:
+    # Postgres 16 with the pgvector extension preinstalled.
+    image: pgvector/pgvector:pg16
+    container_name: job-copilot-db
+    environment:
+      # Local development credentials only; never reuse them anywhere else.
+      POSTGRES_USER: copilot
+      POSTGRES_PASSWORD: copilot
+      POSTGRES_DB: job_copilot
+    ports:
+      # Bind to localhost so the database is not reachable from the network.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U copilot -d job_copilot"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
