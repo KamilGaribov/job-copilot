@@ -50,6 +50,13 @@
       "when": 1798041509517,
       "tag": "0006_job_normalization",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798060506676,
+      "tag": "0007_job_scoring",
+      "breakpoints": true
     }
   ]
 }

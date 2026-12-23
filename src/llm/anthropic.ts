@@ -17,11 +17,27 @@ export function buildAnthropicParams<T>(
   const format = zodOutputFormat(request.schema);
   const useFallback = request.refusalFallback && MODEL_CAPABILITIES[request.model].serverSideFallback;
 
+  // Prompt caching is a prefix match: the breakpoint goes on the last block that is the
+  // same across calls. Requests made within the cache lifetime (5 minutes) then pay about
+  // a tenth of the input price for that prefix. Prefixes under the model's minimum
+  // (512 tokens on current models) are silently not cached, which costs nothing.
+  const cache = { type: "ephemeral" as const };
+  const system: Anthropic.Beta.Messages.BetaTextBlockParam[] = [
+    { type: "text", text: request.system, ...(request.cachedContext === undefined ? { cache_control: cache } : {}) },
+  ];
+  const content: Anthropic.Beta.Messages.BetaContentBlockParam[] | string =
+    request.cachedContext === undefined
+      ? request.userContent
+      : [
+          { type: "text", text: request.cachedContext, cache_control: cache },
+          { type: "text", text: request.userContent },
+        ];
+
   return {
     model: request.model,
     max_tokens: request.maxTokens,
-    system: request.system,
-    messages: [{ role: "user", content: request.userContent }],
+    system,
+    messages: [{ role: "user", content }],
     // Thinking is adaptive on current models; effort is the dial for how much.
     thinking: { type: "adaptive" },
     output_config: {

@@ -18,8 +18,7 @@ export default function DashboardPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          Pipeline counts. Today&apos;s strong matches and weekly spend arrive with scoring (Milestone 5) and costs
-          (Milestone 7).
+          Pipeline counts. Weekly spend arrives with the costs page (Milestone 7).
         </p>
       </div>
       <div className="grid gap-6 md:grid-cols-2">
@@ -156,6 +155,10 @@ async function JobsCard() {
         ["Normalized", counts.normalized, "/jobs?view=all"],
         ["Passed the hard filters", counts.passed, "/jobs"],
         ["…with flexible hours", counts.flexible, "/jobs?hours=flexible"],
+        ["…scored", counts.scored, "/jobs"],
+        ["…strong matches", counts.strong, "/jobs?verdict=strong"],
+        ["…possible matches", counts.possible, "/jobs?verdict=possible"],
+        ["Opened (applied)", counts.opened, "/jobs?view=all&opened=opened"],
         ["Filtered out", counts.filteredOut, "/jobs?view=filtered"],
         ["Pasted by hand", counts.manual, "/jobs?view=all&source=manual"],
       ] as const)
@@ -166,8 +169,8 @@ async function JobsCard() {
       <CardHeader>
         <CardTitle>Jobs</CardTitle>
         <CardDescription>
-          Posted in the last {MAX_POSTING_AGE_DAYS} days. Refresh with <code>pnpm ingest</code> then{" "}
-          <code>pnpm process</code>.
+          Posted in the last {MAX_POSTING_AGE_DAYS} days. Refresh with <code>pnpm ingest</code>, <code>pnpm process</code>{" "}
+          and <code>pnpm score</code>.
         </CardDescription>
       </CardHeader>
       <CardContent>

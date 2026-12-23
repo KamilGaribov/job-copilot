@@ -27,12 +27,26 @@ describe("buildAnthropicParams", () => {
     expect(params).toMatchObject({
       model: "claude-haiku-5-5",
       max_tokens: 16_000,
-      system: "sys",
+      system: [{ type: "text", text: "sys", cache_control: { type: "ephemeral" } }],
       thinking: { type: "adaptive" },
       output_config: { effort: "low", format: { type: "json_schema" } },
     });
     expect(params.messages).toEqual([{ role: "user", content: "user" }]);
     expect(params.output_config?.format?.schema).toMatchObject({ additionalProperties: false });
+  });
+
+  it("caches the stable context block instead of the system prompt when one is given", () => {
+    const params = buildAnthropicParams(baseRequest({ cachedContext: "profile" }));
+    expect(params.system).toEqual([{ type: "text", text: "sys" }]);
+    expect(params.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "profile", cache_control: { type: "ephemeral" } },
+          { type: "text", text: "user" },
+        ],
+      },
+    ]);
   });
 
   it("adds the server-side refusal fallback only for models that support it", () => {

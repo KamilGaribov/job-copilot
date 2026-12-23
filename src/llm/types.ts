@@ -18,6 +18,12 @@ export interface ProviderRequest<T> {
   effort: Effort;
   maxTokens: number;
   system: string;
+  /**
+   * Stable text sent before userContent and marked for prompt caching, e.g. the candidate
+   * profile that is the same for every job in a scoring run. Without it, the system
+   * prompt (plus the output schema) is the cached prefix.
+   */
+  cachedContext?: string;
   userContent: string;
   /** The provider turns this into its own structured-output format. */
   schema: z.ZodType<T>;
@@ -45,6 +51,8 @@ export interface StructuredRequest<T> {
   task: LlmTask;
   promptVersion: string;
   system: string;
+  /** See ProviderRequest.cachedContext. */
+  cachedContext?: string;
   userContent: string;
   schema: z.ZodType<T>;
   /** Force a model for this call, e.g. from an eval run comparing models. */

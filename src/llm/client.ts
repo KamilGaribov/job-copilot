@@ -89,6 +89,7 @@ export function createLlmClient(deps: LlmClientDeps): LlmClient {
           effort: route.effort,
           maxTokens: route.maxTokens,
           system: request.system,
+          cachedContext: request.cachedContext,
           userContent: request.userContent,
           schema: request.schema,
           refusalFallback: deps.refusalFallback,

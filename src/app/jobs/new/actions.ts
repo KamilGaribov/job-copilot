@@ -1,9 +1,12 @@
 "use server";
 
+import { MAX_POSTING_AGE_DAYS } from "@config/filters";
 import { getDb } from "@/db/client";
+import { getEmbedder } from "@/embeddings";
 import { getLlm } from "@/llm";
 import { llmErrorMessage } from "@/llm/user-message";
 import { addManualJob, ManualJobInputSchema, type AddManualJobResult } from "@/pipeline/manual";
+import { embedAndRank } from "@/pipeline/prefilter";
 
 // Single-user local app without auth (see README). A Server Action is still a public
 // POST endpoint, so every field is validated before anything is stored or sent to a model.
@@ -28,7 +31,11 @@ export async function pasteJobAction(_prev: PasteState, formData: FormData): Pro
   if (!parsed.success) return { status: "error", message: parsed.error.issues[0]?.message ?? "Check the form." };
 
   try {
-    const result = await addManualJob(parsed.data, { db: getDb(), llm: getLlm() });
+    const db = getDb();
+    const result = await addManualJob(parsed.data, { db, llm: getLlm() });
+    // Embed it now so its page shows the closest CV items. Best effort: it costs a fraction
+    // of a cent, and a missing OpenAI key only leaves that panel empty.
+    await embedAndRank({ db, getEmbedder }, { maxAgeDays: MAX_POSTING_AGE_DAYS, jobIds: [result.jobId] }).catch(() => null);
     return { status: "success", result };
   } catch (error) {
     const message = llmErrorMessage(error, "this posting");

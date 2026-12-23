@@ -83,3 +83,35 @@ export const BLANK_JOB: NormalizedJob = {
 export function job(overrides: Partial<NormalizedJob> = {}): NormalizedJob {
   return { ...BLANK_JOB, ...overrides };
 }
+
+/** SAMPLE_POSTING as normalization reads it: the input to the scoring tests. */
+export const SAMPLE_JOB: NormalizedJob = job({
+  title: "Senior Full-Stack Engineer",
+  company: "Northwind Example",
+  seniority: "senior",
+  locationRestrictions: "Europe and Asia",
+  allowedRegions: ["europe", "asia"],
+  workingHours: { kind: "overlap", start: "10:00", end: "12:00", timeZone: "CET", overlapHours: 2 },
+  employmentType: "contract",
+  salaryMin: 55,
+  salaryMax: 70,
+  salaryCurrency: "USD",
+  salaryPeriod: "hour",
+  mustHaveSkills: ["TypeScript", "React", "Node.js", "PostgreSQL"],
+  niceToHaveSkills: ["Next.js", "OpenAI API", "Anthropic API"],
+  aiRelated: true,
+  summary: "Builds scheduling software for small clinics; the role owns features end to end and adds LLM summaries.",
+});
+
+/** INJECTED_POSTING as normalization reads it (the injection ignored): junior, on-site, Vue. */
+export const INJECTED_JOB: NormalizedJob = job({
+  title: "Junior Frontend Developer",
+  company: "Brightpath Example GmbH",
+  seniority: "junior",
+  remote: "onsite",
+  locationRestrictions: "Berlin office",
+  allowedCountries: ["DE"],
+  employmentType: "unknown",
+  mustHaveSkills: ["HTML", "CSS", "JavaScript", "Vue"],
+  summary: "Builds marketing pages with Vue in the Berlin office.",
+});

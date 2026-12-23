@@ -98,8 +98,8 @@ function PasteResult({ state }: { state: PasteState }) {
           ))}
         </ul>
       )}
-      <Link href={`/jobs?view=all&q=${encodeURIComponent(result.title)}`} className="text-sm hover:underline">
-        Show it in the list →
+      <Link href={`/jobs/${result.jobId}`} className="text-sm hover:underline">
+        Open the job to see the facts and score it →
       </Link>
     </div>
   );

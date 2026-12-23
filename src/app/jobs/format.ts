@@ -47,3 +47,26 @@ export function formatAge(days: number | null): string {
   if (days <= 0) return "today";
   return days === 1 ? "1 day" : `${days} days`;
 }
+
+export const VERDICT_LABELS = { strong: "Strong", possible: "Possible", weak: "Weak" } as const;
+
+export const verdictVariant = (verdict: keyof typeof VERDICT_LABELS | null) =>
+  verdict === "strong" ? "default" : verdict === "possible" ? "secondary" : "outline";
+
+const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Baku" });
+
+/** "Opened 24 Dec" in Baku time, or null. Formatted on the server, so the client renders the same text. */
+export function formatOpened(openedAt: Date | null): string | null {
+  return openedAt ? `Opened ${DAY_MONTH.format(openedAt)}` : null;
+}
+
+export function formatDate(date: Date): string {
+  return DAY_MONTH.format(date);
+}
+
+export const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`);
+
+/** Text for the link to a posting at its source. */
+export function postingLinkLabel(source: string, sourceLabel: string): string {
+  return source === "manual" ? "Original posting" : `Posting at ${sourceLabel}`;
+}

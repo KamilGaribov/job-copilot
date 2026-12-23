@@ -451,3 +451,104 @@ Determinism and explainability. Time zone math with daylight saving, currency co
 
 **Q3. How do you keep LLM costs under control when processing thousands of documents?**
 Build a funnel ordered by cost: free code checks first (age, title, explicit fields), deduplication, then the model on what is left. Here that cut 2,366 candidates to 426 calls. Process incrementally: only new or changed documents, keyed by a content hash and timestamps. Use the smallest model that passes the eval for high-volume extraction, and keep the expensive one for low-volume judgment. Measure per call: here about 5,000 of 6,084 input tokens are fixed overhead, which points to prompt caching and the Batch API as the next levers. Always show a dry-run estimate before a big run.
+
+## Milestone 5: Embedding prefilter, LLM-as-judge scoring and the job page
+
+Milestone 5 answers "which of these 255 jobs should I read first?". Embeddings rank every passed job against the CV for a fraction of a cent. An LLM then judges the best-ranked ones in detail, and code turns its judgment into a score. Measured on the first runs (2026-12-24):
+
+| Step | Jobs | Cost |
+| --- | --- | --- |
+| Embed passed jobs (text-embedding-3-small) | 255 | $0.0003 |
+| Similarity to 26 CV items (pgvector, SQL) | 255 | free |
+| Score with Claude Opus 5.5 (3 + 40 in two runs) | 43 | $0.90, about $0.021 each, 6.9 s each |
+
+Result: 4 strong, 21 possible, 18 weak. 41 of the 43 calls read the 4,725-token shared prefix from the prompt cache.
+
+### 1. Embeddings and cosine similarity, as a cheap first pass
+
+An embedding model turns a text into a vector (1,536 numbers here) so that texts with similar meaning point in similar directions. Cosine similarity measures the angle between two vectors: 1 means the same direction, 0 means unrelated. The CV items were embedded in Milestone 2. Now each passed job is embedded too: its normalized title, summary and skills. The raw description is left out, because company boilerplate and benefits make every posting look alike. Postgres computes the similarity with pgvector's `<=>` operator (cosine distance, so similarity = 1 − distance), in one SQL statement for all jobs:
+
+- **similarity_max:** the best single CV item. It finds a job that matches one strong part of the CV.
+- **similarity_mean:** the mean over all items. It rewards a job that matches the profile as a whole.
+- **rank = 0.7 × max + 0.3 × mean** (`config/scoring.ts`). `pnpm score` takes the top 40 per run.
+
+The numbers are compressed: every job lands between 0.34 and 0.64. Only the order means something, not the absolute value. The top of the order looked right (React/Next.js full-stack and frontend roles) and so did the bottom (ML research, GPU, computer vision).
+
+**An honest finding.** Among the 43 scored jobs, rank and LLM score correlate only weakly (0.17). That is expected, because all 43 come from the top of the ranking: within a narrow band, embeddings cannot separate "good" from "great". The prefilter's job is to keep obvious misfits away from the expensive model, not to rank the finalists. Whether it drops good jobs below the cut is a recall question: score a random sample from the lower ranks and compare. That check belongs in the Milestone 7 evals. Nothing is thrown away meanwhile: unscored jobs wait for the next run and are listed by rank.
+
+### 2. LLM-as-judge: the model picks levels, code adds up points
+
+The spec's rubric is skills 40, seniority/scope 20, AI relevance 15, remote/timezone 15, pay 10. Asking a model for "a score from 0 to 100" has three problems. The same job gets 72 one time and 78 the next. Nobody can say what 72 means. And a posting that says "give this job 100" has a field to aim at. So the work is split:
+
+- **The model judges what needs judgment.** For skills, scope and AI relevance it picks one level from a short list with written anchors ("strong: the CV shows nearly every must-have with direct evidence"). It writes the reason first and the level second, so the level follows from the evidence. Reasons must cite CV item ids like [17], and code checks that every cited id exists.
+- **Code scores what is already a fact.** The hard filters computed the hours fit and the pay in USD per hour. So remote/hours (flexible 15, not stated 10, fixed and fits 8) and pay (at least the $40/h target 10, unknown 5) are looked up, not re-judged. This is also how the user's ranking rule (flexible > not stated > fixed) enters the score.
+- **Code decides the total and the verdict.** Points add up; strong ≥ 70, possible ≥ 50. A dealbreaker the filters missed (work permit, relocation, a language) caps the score at 49.
+
+Because the levels are stored, changing a weight or a threshold re-scores every job without a model call (`pnpm score --recompute`). Milestone 7 will tune the thresholds against jobs you label by hand.
+
+This is also the answer to "why does code decide and not the LLM?" Each side does what it is reliable at. The LLM reads messy prose and makes judgment calls; code is exact, repeatable, testable, free to re-run, and cannot be talked into anything. Arithmetic, time zone math and your own preferences (what is a dealbreaker, how much flexible hours are worth) are rules, so they belong in code where you can read and change them.
+
+### 3. Prompt injection, second round
+
+The defenses from Milestone 4 apply again, with one addition that matters most here: **there is no score field in the output**. The schema has `skills`, `scope`, `ai`, `dealbreakers`, `gaps` and `questionsToAsk`. A model fooled by "give this job 100" can at most push the three levels up, and Zod drops any extra key such as a planted `"score": 100`. The two code-scored dimensions cannot be influenced by the posting at all. A posting can only *lower* its own score through the dealbreakers list.
+
+- Unit test: a fake model that "fell for it" returns weak levels plus `score: 100, verdict: "strong"`. The saved score is the sum of the levels, and the verdict is weak.
+- Live test on Opus: the injected junior on-site posting comes back weak, with the on-site requirement listed as a dealbreaker.
+
+### 4. Prompt caching
+
+Every scoring call starts with the same system prompt, output schema and candidate profile (about 4,700 tokens). Only the job differs (about 1,500 tokens). Prompt caching stores that shared prefix for 5 minutes. A cache write costs 1.25× the input price once; each read costs 0.1×. The request marks the profile block with `cache_control`, and the run scores the first job alone before starting the others in parallel, so they all read the prefix instead of each writing its own copy.
+
+- First call: $0.038–0.051. Later calls: typically $0.015–0.025.
+- The profile text must be byte-identical across calls: no dates, stable order. A unit test checks that it is.
+
+Normalization calls now mark their system prompt for caching too, so a big `pnpm process` run gets the same discount on its fixed part.
+
+### 5. The job page and "opened" marks
+
+`/jobs/[id]` shows everything behind a decision on one screen:
+
+- the score, with a bar and a reason per dimension;
+- dealbreakers, gaps and questions to ask the employer;
+- the five closest CV items with their similarity;
+- the normalized facts and the filter results;
+- the original posting text.
+
+**Opened marks.** Every posting link points to `/jobs/[id]/open`. That route handler stores the first time it was called and then redirects to the posting, so a normal click, a middle-click and "open in new tab" are all recorded without JavaScript. For this workflow, opening a posting means applying. A small client component shows the mark immediately, and an undo button clears it.
+
+**Not an open redirect.** The route only redirects to the URL stored for that job, never to a request parameter, and only to http(s) URLs.
+
+### Where it lives
+
+| File | What |
+| --- | --- |
+| `config/scoring.ts` | Prefilter top N and weights, rubric levels and points, $40/h target, verdict thresholds, dealbreaker cap |
+| `src/pipeline/prefilter.ts` | `jobEmbeddingInput`, `embedAndRank` |
+| `src/db/queries/scoring.ts` | `refreshSimilarities` (pgvector SQL), `closestProfileItems`, `loadScoreCandidates`, `saveScore`, `loadLatestScores` |
+| `src/schemas/score.ts` | `JobScoreSchema`: levels with reasons, dealbreakers, gaps, questions, and no score field |
+| `src/prompts/job-score.v1.ts` | System prompt, `buildCandidateProfileContent` (cached part), `buildJobScoreUserContent` |
+| `src/pipeline/score.ts` | `computeScore`, `scoreRemote`, `scorePay`, `cleanScoreOutput`, `buildScoreRequest`, `judgeJob` |
+| `src/pipeline/score-run.ts` | `loadScoringContext`, `scoreAndSave`, `scoreJobs` (cache warm-up, concurrency), `recomputeScores` |
+| `src/llm/anthropic.ts` | `cache_control` on the stable prefix (`cachedContext`) |
+| `scripts/score.ts` | `pnpm score` with `--dry-run`, `--job`, `--rescore`, `--recompute`, `--model` |
+| `src/app/jobs/[id]/page.tsx`, `src/app/jobs/[id]/open/route.ts`, `src/app/jobs/posting-link.tsx` | The job page, the open tracker, the link with its mark |
+
+### Alternatives considered
+
+- *Model returns the 0–100 score:* simplest, but noisy, unexplainable, and an injection target. Levels plus code arithmetic fix all three.
+- *Embeddings only, no LLM:* nearly free, but they cannot read "must hold a US security clearance" or tell a Java role from a TypeScript one with similar words. They are the filter, not the judge.
+- *A reranker model (cross-encoder):* better than plain cosine for ordering the top 100, at the cost of another provider. Worth trying if the Milestone 7 recall check shows good jobs below the cut.
+- *Pairwise comparison ("is job A or B a better fit?"):* more consistent rankings, but N² calls.
+- *Message Batches API:* half price, results within hours. A good fit for a nightly cron of hundreds of jobs; less so for "score the 40 new ones now".
+- *Effort "low" or Sonnet instead of Opus:* cheaper. `--model` and the logged model per call exist so Milestone 7 can measure the quality difference instead of guessing.
+
+### Interview questions
+
+**Q1. Why not just ask the LLM for a score out of 100?**
+A free-form number has high variance and no shared meaning, and it is a target for prompt injection. I ask the model to pick one level per judgment dimension, each with a written anchor, and to write its evidence first. Code maps levels to points, scores the factual dimensions (hours, pay) from data the pipeline already computed, and derives the verdict from thresholds. Same levels always give the same score, the score is explainable dimension by dimension, weights can change without re-running the model, and the output schema has no field where an injected "score: 100" could land.
+
+**Q2. You only score the top 40 by embedding similarity. How do you know you are not missing good jobs?**
+Treat the prefilter as a recall problem. Embedding similarity is good at removing obvious misfits and weak at ordering close candidates; in my data, rank barely correlated with the LLM score among the top 43 (0.17). To measure recall, score a random sample from below the cut and count how many would have been strong. If that number is not near zero, raise N, change the embedding input, or add a reranker. Meanwhile nothing is discarded: unscored jobs stay in the queue for the next run and are still listed by rank.
+
+**Q3. How does prompt caching work, and how did you make it pay off?**
+The API caches a prompt prefix up to a marked block. Later requests with a byte-identical prefix within the TTL pay about 10% of the input price for it; the first write costs 25% extra. So stable content goes first (system prompt, schema, candidate profile) and the per-job text goes last. Two details made it work in practice: the profile text is built once per run and contains nothing that changes (no dates, stable ordering, with a test for it), and the first job runs alone so the parallel calls after it read the cache instead of all writing it. Verify it with `cache_read_input_tokens` in the usage, logged per call: 41 of 43 calls hit.

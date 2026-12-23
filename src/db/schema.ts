@@ -224,12 +224,21 @@ export const jobs = pgTable(
     similarityMax: real("similarity_max"),
     similarityMean: real("similarity_mean"),
 
+    // --- Latest score, copied from the scores table for listing and sorting ---
+    score: integer("score"),
+    verdict: verdictEnum("verdict"),
+    scoredAt: timestamp("scored_at", { withTimezone: true }),
+
+    /** When the user first opened the posting link from the app. For this user, opening means applying. */
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+
     status: jobStatusEnum("status").notNull().default("normalized"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex("jobs_raw_id_idx").on(t.rawId),
+    index("jobs_score_idx").on(t.score),
     index("jobs_status_idx").on(t.status),
     index("jobs_source_idx").on(t.source),
     index("jobs_filter_idx").on(t.hardFilterPassed, t.postedAt),
@@ -286,10 +295,12 @@ export const scores = pgTable(
     /** Sum of the rubric dimension scores, computed in code (not taken from the model). */
     score: integer("score").notNull(),
     verdict: verdictEnum("verdict").notNull(),
-    /** Points per rubric dimension, each capped at its maximum by the Zod schema. */
+    /** Level and points per rubric dimension (see config/scoring.ts). Levels are kept so weights can change without new LLM calls. */
     dimensionScores: jsonb("dimension_scores").notNull(),
     /** [{ dimension, text }] */
     reasons: jsonb("reasons").notNull(),
+    /** Requirements the candidate cannot meet that the hard filters missed; they cap the score. */
+    dealbreakers: text("dealbreakers").array().notNull().default(sql`'{}'::text[]`),
     gaps: text("gaps").array().notNull().default(sql`'{}'::text[]`),
     questionsToAsk: text("questions_to_ask").array().notNull().default(sql`'{}'::text[]`),
     llmCallId: integer("llm_call_id").references(() => llmCalls.id, { onDelete: "set null" }),

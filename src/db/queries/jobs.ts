@@ -1,7 +1,9 @@
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { jobs, jobsRaw, llmCalls, type JobSource } from "@/db/schema";
+import { jobs, jobsRaw, llmCalls, scores, type JobSource } from "@/db/schema";
+import type { DimensionScores, ScoreReason, Verdict } from "@/pipeline/score";
 import type { HoursFit, NormalizedJob } from "@/schemas/job";
+import { prefilterRank } from "./scoring";
 
 // ---------------------------------------------------------------------------
 // Processing
@@ -140,6 +142,11 @@ export async function saveNormalizedJob(db: Db, row: NormalizedJobRow): Promise<
     salaryUsdHourlyMin: row.salaryUsdHourlyMin,
     salaryUsdHourlyMax: row.salaryUsdHourlyMax,
     status: row.status,
+    // New facts mean a new embedding input: the prefilter re-embeds and re-ranks the job.
+    // An earlier score stays visible until the job is scored again (scored_at < normalized_at).
+    embedding: null,
+    similarityMax: null,
+    similarityMean: null,
   };
   // Everything but the key is replaced on conflict.
   const updates: Omit<typeof values, "rawId"> & { rawId?: number } = { ...values };
@@ -243,13 +250,22 @@ export async function findExistingPosting(
 
 export const JOB_LIST_VIEWS = ["passed", "filtered", "all"] as const;
 export type JobListView = (typeof JOB_LIST_VIEWS)[number];
+export const VERDICT_FILTERS = ["strong", "possible", "weak", "unscored"] as const;
+export type VerdictFilter = (typeof VERDICT_FILTERS)[number];
+export const OPENED_FILTERS = ["not_opened", "opened"] as const;
+export type OpenedFilter = (typeof OPENED_FILTERS)[number];
+export const JOB_SORTS = ["match", "newest"] as const;
+export type JobSort = (typeof JOB_SORTS)[number];
 
 export interface JobListQuery {
   view: JobListView;
   source: JobSource | null;
   hours: HoursFit | null;
+  verdict: VerdictFilter | null;
+  opened: OpenedFilter | null;
   aiOnly: boolean;
   search: string | null;
+  sort: JobSort;
   maxAgeDays: number;
   page: number;
   pageSize: number;
@@ -279,12 +295,30 @@ export interface JobListItem {
   hardFilterReasons: string[];
   filterWarnings: string[];
   normalizeWarnings: string[];
+  score: number | null;
+  verdict: Verdict | null;
+  /** Normalized again since the last score: the score may be out of date. */
+  scoreStale: boolean;
+  openedAt: Date | null;
   /** Age in whole days, computed by the database clock (render code must not read the time). */
   ageDays: number | null;
 }
 
 /** Best hours fit first, as config and the user asked: flexible, then not stated, then a fitting schedule. */
 const hoursRank = sql`array_position(array['flexible','not_stated','unclear','in_window','out_of_window']::hours_fit[], ${jobs.hoursFit})`;
+
+/**
+ * Best match first: scored jobs by score, then unscored ones by the embedding prefilter
+ * rank, then the hours ranking and freshness as tie-breakers.
+ */
+const matchOrder = [
+  sql`${jobs.score} desc nulls last`,
+  sql`${prefilterRank} desc nulls last`,
+  asc(hoursRank),
+  sql`${jobs.postedAt} desc nulls first`,
+  desc(jobs.id),
+];
+const newestOrder = [sql`${jobs.postedAt} desc nulls last`, desc(jobs.id)];
 
 export async function listJobs(db: Db, query: JobListQuery): Promise<{ rows: JobListItem[]; total: number }> {
   const conditions: SQL[] = [
@@ -294,6 +328,10 @@ export async function listJobs(db: Db, query: JobListQuery): Promise<{ rows: Job
   if (query.view === "filtered") conditions.push(eq(jobs.hardFilterPassed, false));
   if (query.source) conditions.push(eq(jobs.source, query.source));
   if (query.hours) conditions.push(eq(jobs.hoursFit, query.hours));
+  if (query.verdict === "unscored") conditions.push(isNull(jobs.verdict));
+  else if (query.verdict) conditions.push(eq(jobs.verdict, query.verdict));
+  if (query.opened === "opened") conditions.push(isNotNull(jobs.openedAt));
+  if (query.opened === "not_opened") conditions.push(isNull(jobs.openedAt));
   if (query.aiOnly) conditions.push(eq(jobs.aiRelated, true));
   if (query.search) {
     const pattern = `%${query.search.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
@@ -327,11 +365,15 @@ export async function listJobs(db: Db, query: JobListQuery): Promise<{ rows: Job
         hardFilterReasons: jobs.hardFilterReasons,
         filterWarnings: jobs.filterWarnings,
         normalizeWarnings: jobs.normalizeWarnings,
+        score: jobs.score,
+        verdict: jobs.verdict,
+        scoreStale: sql<boolean>`coalesce(${jobs.scoredAt} < ${jobs.normalizedAt}, false)`,
+        openedAt: jobs.openedAt,
         ageDays: sql<number | null>`floor(extract(epoch from now() - ${jobs.postedAt}) / 86400)::int`,
       })
       .from(jobs)
       .where(where)
-      .orderBy(asc(hoursRank), sql`${jobs.postedAt} desc nulls first`, desc(jobs.id))
+      .orderBy(...(query.sort === "newest" ? newestOrder : matchOrder))
       .limit(query.pageSize)
       .offset((query.page - 1) * query.pageSize),
     db.select({ total: sql<number>`count(*)::int` }).from(jobs).where(where),
@@ -345,6 +387,10 @@ export interface JobCounts {
   filteredOut: number;
   flexible: number;
   manual: number;
+  scored: number;
+  strong: number;
+  possible: number;
+  opened: number;
 }
 
 export async function getJobCounts(db: Db, maxAgeDays: number): Promise<JobCounts> {
@@ -355,10 +401,14 @@ export async function getJobCounts(db: Db, maxAgeDays: number): Promise<JobCount
       filteredOut: sql<number>`(count(*) filter (where not ${jobs.hardFilterPassed}))::int`,
       flexible: sql<number>`(count(*) filter (where ${jobs.hardFilterPassed} and ${jobs.hoursFit} = 'flexible'))::int`,
       manual: sql<number>`(count(*) filter (where ${jobs.source} = 'manual'))::int`,
+      scored: sql<number>`(count(*) filter (where ${jobs.hardFilterPassed} and ${jobs.score} is not null))::int`,
+      strong: sql<number>`(count(*) filter (where ${jobs.hardFilterPassed} and ${jobs.verdict} = 'strong'))::int`,
+      possible: sql<number>`(count(*) filter (where ${jobs.hardFilterPassed} and ${jobs.verdict} = 'possible'))::int`,
+      opened: sql<number>`(count(*) filter (where ${jobs.openedAt} is not null))::int`,
     })
     .from(jobs)
     .where(or(isNull(jobs.postedAt), sql`${jobs.postedAt} >= now() - make_interval(days => ${maxAgeDays})`));
-  return row ?? { normalized: 0, passed: 0, filteredOut: 0, flexible: 0, manual: 0 };
+  return row ?? { normalized: 0, passed: 0, filteredOut: 0, flexible: 0, manual: 0, scored: 0, strong: 0, possible: 0, opened: 0 };
 }
 
 export async function getJobSummary(db: Db, jobId: number) {
@@ -375,4 +425,101 @@ export async function getJobSummary(db: Db, jobId: number) {
     .from(jobs)
     .where(eq(jobs.id, jobId));
   return row ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// /jobs/[id]
+// ---------------------------------------------------------------------------
+
+export async function getJobDetail(db: Db, jobId: number) {
+  const [row] = await db
+    .select({
+      id: jobs.id,
+      source: jobs.source,
+      url: jobs.url,
+      postedAt: jobs.postedAt,
+      ageDays: sql<number | null>`floor(extract(epoch from now() - ${jobs.postedAt}) / 86400)::int`,
+      normalized: jobs.normalized,
+      description: jobs.description,
+      normalizeModel: jobs.normalizeModel,
+      normalizePromptVersion: jobs.normalizePromptVersion,
+      normalizeWarnings: jobs.normalizeWarnings,
+      hardFilterPassed: jobs.hardFilterPassed,
+      hardFilterReasons: jobs.hardFilterReasons,
+      filterWarnings: jobs.filterWarnings,
+      hoursFit: jobs.hoursFit,
+      salaryUsdHourlyMin: jobs.salaryUsdHourlyMin,
+      salaryUsdHourlyMax: jobs.salaryUsdHourlyMax,
+      similarityMax: jobs.similarityMax,
+      similarityMean: jobs.similarityMean,
+      hasEmbedding: sql<boolean>`${jobs.embedding} is not null`,
+      scoreStale: sql<boolean>`coalesce(${jobs.scoredAt} < ${jobs.normalizedAt}, false)`,
+      openedAt: jobs.openedAt,
+    })
+    .from(jobs)
+    .where(eq(jobs.id, jobId));
+  return row ?? null;
+}
+export type JobDetail = NonNullable<Awaited<ReturnType<typeof getJobDetail>>>;
+
+export interface StoredScore {
+  id: number;
+  model: string;
+  promptVersion: string;
+  score: number;
+  verdict: Verdict;
+  dimensionScores: DimensionScores;
+  reasons: ScoreReason[];
+  dealbreakers: string[];
+  gaps: string[];
+  questionsToAsk: string[];
+  costUsd: number | null;
+  createdAt: Date;
+}
+
+/** Every score of a job, newest first. */
+export async function getJobScores(db: Db, jobId: number): Promise<StoredScore[]> {
+  const rows = await db
+    .select({
+      id: scores.id,
+      model: scores.model,
+      promptVersion: scores.promptVersion,
+      score: scores.score,
+      verdict: scores.verdict,
+      dimensionScores: scores.dimensionScores,
+      reasons: scores.reasons,
+      dealbreakers: scores.dealbreakers,
+      gaps: scores.gaps,
+      questionsToAsk: scores.questionsToAsk,
+      costUsd: llmCalls.costUsd,
+      createdAt: scores.createdAt,
+    })
+    .from(scores)
+    .leftJoin(llmCalls, eq(llmCalls.id, scores.llmCallId))
+    .where(eq(scores.jobId, jobId))
+    .orderBy(desc(scores.createdAt), desc(scores.id));
+  return rows.map((row) => ({
+    ...row,
+    dimensionScores: row.dimensionScores as DimensionScores,
+    reasons: row.reasons as ScoreReason[],
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Opened postings
+// ---------------------------------------------------------------------------
+
+/** Record the first time the posting link was opened, and return the URL to send the browser to. */
+export async function markJobOpened(db: Db, jobId: number): Promise<string | null> {
+  const [row] = await db
+    .update(jobs)
+    .set({ openedAt: sql`coalesce(${jobs.openedAt}, now())` })
+    .where(and(eq(jobs.id, jobId), sql`${jobs.url} ~* '^https?://'`))
+    .returning({ url: jobs.url });
+  return row?.url ?? null;
+}
+
+export async function clearJobOpened(db: Db, jobId: number): Promise<boolean> {
+  const updated = await db.update(jobs).set({ openedAt: null }).where(eq(jobs.id, jobId)).returning({ id: jobs.id });
+  return updated.length > 0;
 }

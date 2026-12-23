@@ -19,7 +19,8 @@
     "db:studio": "drizzle-kit studio",
     "profile:import": "tsx --env-file=.env scripts/import-cv.ts",
     "ingest": "tsx --env-file=.env scripts/ingest.ts",
-    "process": "tsx --env-file=.env scripts/process.ts"
+    "process": "tsx --env-file=.env scripts/process.ts",
+    "score": "tsx --env-file=.env scripts/score.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

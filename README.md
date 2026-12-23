@@ -2,7 +2,7 @@
 
 A personal, AI-assisted job search tool. It collects remote job postings from public APIs, normalizes them with an LLM, filters and ranks them against my CV, and drafts tailored cover letters that cite only facts from that CV. **I review and submit every application myself.** Nothing is auto-applied and no site is scraped.
 
-> Status: **Milestone 4 of 8 (normalization with an LLM, hard filters in code, the `/jobs` list and the "Paste a job" form)**. Sections marked _(coming)_ are filled in as milestones land.
+> Status: **Milestone 5 of 8 (embedding prefilter, LLM scoring with reasons, the `/jobs/[id]` page and "opened" marks)**. Sections marked _(coming)_ are filled in as milestones land.
 
 ## Core loop
 
@@ -46,8 +46,9 @@ cp .env.example .env        # add OPENAI_API_KEY; Anthropic key or `ant auth log
 pnpm db:up                  # Postgres 16 + pgvector on localhost:5432
 pnpm db:migrate             # enables pgvector, creates tables
 pnpm ingest                 # fetch postings from the public job APIs (~30 s)
-pnpm process                # pre-screen, normalize new postings with Haiku, run the hard filters (~$0.40 the first time)
-pnpm dev                    # http://localhost:3000 → /profile to upload your CV, /jobs for the list
+pnpm dev                    # http://localhost:3000 → /profile: upload your CV first (scoring needs it)
+pnpm process                # pre-screen, normalize with Haiku, hard filters, embed and rank (~$0.40 the first time)
+pnpm score                  # score the 40 best-ranked jobs with Opus (~$0.80), then open /jobs
 ```
 
 ## Scripts
@@ -56,33 +57,34 @@ pnpm dev                    # http://localhost:3000 → /profile to upload your 
 | --- | --- |
 | `pnpm dev` / `build` / `start` | Next.js |
 | `pnpm test` | Unit tests (no network, no API cost) |
-| `pnpm test:live` | Live checks against the real APIs: the LLM check costs about $0.001, the source contract checks are free (`pnpm test:live src/sources` runs only those) |
+| `pnpm test:live` | Live checks against the real APIs: the normalization check costs about $0.002, the scoring check about $0.07, the source contract checks are free (`pnpm test:live src/sources` runs only those) |
 | `pnpm profile:import <cv.pdf>` | Import a CV from the command line (same pipeline as the upload form) |
 | `pnpm ingest` | Fetch postings from all sources into `jobs_raw` (deduplicated, idempotent). Flags: `--source lever,hn`, `--fresh`, `--dry-run`, `--verbose` |
 | `pnpm typecheck` / `lint` | `tsc --noEmit` / ESLint |
 | `pnpm db:up` / `db:down` | Start / stop the database container |
 | `pnpm db:generate` / `db:migrate` / `db:studio` | Drizzle migrations and browser |
-| `pnpm process` | Raw postings → pre-screen (code) → normalize (LLM, only new or changed postings) → hard filters (code). Flags: `--dry-run` (funnel and estimated cost, no calls), `--limit 20`, `--filters-only` (re-run filters after editing `config/filters.ts`), `--renormalize` (redo jobs from an older prompt version), `--concurrency 4` |
+| `pnpm process` | Raw postings → pre-screen (code) → normalize (LLM, only new or changed postings) → hard filters (code) → embed passed jobs and refresh their similarity to the CV. Flags: `--dry-run` (funnel and estimated cost, no calls), `--limit 20`, `--filters-only` (re-run filters after editing `config/filters.ts`), `--renormalize` (redo jobs from an older prompt version), `--concurrency 4` |
+| `pnpm score` | Score the top 40 unscored jobs by prefilter rank (LLM judgment + points added in code). Flags: `--dry-run` (the list and estimated cost), `--limit 10`, `--job 123` (one job, repeatable), `--rescore` (after a CV or prompt change), `--recompute` (re-add stored scores after editing `config/scoring.ts`, free), `--model claude-sonnet-5-5`, `--concurrency 3` |
 | `pnpm eval:*` | _(coming in Milestone 7)_ |
 
 ## Project structure
 
 ```
-config/        model routing, prices, embeddings, job sources and company boards, filter rules
+config/        model routing, prices, embeddings, job sources and company boards, filter rules, scoring rubric
 drizzle/       SQL migrations (0000 enables pgvector)
 evals/         eval datasets and results (coming)
-scripts/       CLI entry points (profile:import, ingest, process; evals coming)
+scripts/       CLI entry points (profile:import, ingest, process, score; evals coming)
 tests/fixtures/ fictional test data (sample CV PDF, source API responses, job postings incl. an injection attack)
 src/app/       Next.js routes
 src/db/        Drizzle schema, client, queries
 src/env.ts     Zod-validated environment
 src/llm/       single entry point for every LLM call: routing, structured output, stop_reason checks, llm_calls log
 src/embeddings/ embedding provider interface (OpenAI implementation), batching, cost log
-src/prompts/   versioned prompts (profile-extract.v1, job-normalize.v1) and the untrusted-text wrapper
+src/prompts/   versioned prompts (profile-extract.v1, job-normalize.v1, job-score.v1) and the untrusted-text wrapper
 src/schemas/   Zod schemas shared by prompts, DB and UI
 src/pdf/       PDF → text (unpdf)
 src/sources/   one adapter per job source (JSON APIs and RSS feeds), HTML → text, polite HTTP client with cache
-src/pipeline/  orchestration: CV import, ingest and dedupe, pre-screen, normalization, hard filters, time zones, pasted jobs
+src/pipeline/  orchestration: CV import, ingest and dedupe, pre-screen, normalization, hard filters, time zones, pasted jobs, prefilter, scoring
 src/evals/     (coming)
 ```
 
@@ -116,11 +118,26 @@ From raw posting to the list, cheapest step first (`config/filters.ts` holds eve
 2. **Normalization (Claude Haiku):** the posting, wrapped as untrusted data, becomes a `JobSchema` object. A salary the posting does not state is dropped in code.
 3. **Hard filters (code, free to re-run):** remote only; a region that includes Azerbaijan; Baku (UTC+4) inside any stated candidate time zone range; fixed hours that start 08:00–13:00 Baku time; any required overlap inside 08:00–21:00 Baku time; not junior or an internship; stated pay at least $35/h at the top of the range. **Unknown values pass.** Ambiguous ones (a "Europe" region, hours without a time zone) pass with a warning.
 
-The list ranks flexible hours first, then postings that do not state hours, then fixed schedules that fit.
+## Scoring
+
+4. **Prefilter (embeddings, about $0.001 for all jobs):** each passed job's title, summary and skills are embedded and compared with every CV item by cosine similarity in Postgres (pgvector). Rank = 0.7 × best item + 0.3 × mean over all items. `pnpm score` takes the top 40 per run.
+5. **Score (Claude Opus, about $0.02 per job):** the model reads the job, the CV items and your positioning text, and picks one anchored level for three judgment dimensions. Code turns the levels into points, scores the two fact dimensions itself, and adds them up:
+
+| Dimension | Points | Scored by |
+| --- | --- | --- |
+| Skills match | 40 | LLM: strong / good / partial / weak / none, citing CV items |
+| Seniority and scope | 20 | LLM: ideal / good / stretch / mismatch (uses the target roles) |
+| AI relevance | 15 | LLM: core / significant / minor / none |
+| Remote and hours | 15 | Code: flexible 15, not stated 10, fixed and fits 8, unclear 6; −4 for a region that may exclude Azerbaijan |
+| Pay | 10 | Code: at or above $40/h 10, not stated 5, $35–40/h 3 |
+
+Verdict: strong ≥ 70, possible ≥ 50, else weak. A dealbreaker the filters missed (work permit, relocation, a required language) caps the score at 49. The model's output has no score field, so a posting cannot set its own score, and changing a weight in `config/scoring.ts` re-scores everything for free (`pnpm score --recompute`). The system prompt and the profile are a cached prompt prefix, so each job after the first pays full price only for its own text.
+
+`/jobs` lists the best matches first: scored jobs by score, then unscored ones by prefilter rank. `/jobs/[id]` shows the score with the reason for each dimension, gaps, questions to ask, the closest CV items, the facts and filter results, and the original text. Every posting link goes through `/jobs/[id]/open`, which records the first time you opened it: for this workflow, opening a posting means you applied. The mark can be undone.
 
 ## Data model
 
-`profile` (single row) → `profile_items` (one per CV bullet, embedded) · `jobs_raw` (source payload, plain-text description, dedupe keys, last seen) → `jobs` (normalized + filter results + embedding) → `scores` (model, prompt version, per-dimension points) · `applications` (status, follow-up, cover letter) · `llm_calls` (tokens, cost, latency, model, errors for every call).
+`profile` (single row) → `profile_items` (one per CV bullet, embedded) · `jobs_raw` (source payload, plain-text description, dedupe keys, last seen) → `jobs` (normalized + filter results + embedding + similarity + latest score + opened time) → `scores` (model, prompt version, level and points per dimension, reasons, dealbreakers, gaps, questions; history kept) · `applications` (status, follow-up, cover letter) · `llm_calls` (tokens, cost, latency, model, errors for every call).
 
 ## Architecture _(coming in Milestone 8)_
 

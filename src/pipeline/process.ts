@@ -11,15 +11,20 @@ import {
   type ProcessCandidate,
   type RawForNormalize,
 } from "@/db/queries/jobs";
+import type { Embedder } from "@/embeddings/client";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import type { LlmClient } from "@/llm/client";
 import { JOB_NORMALIZE_PROMPT_VERSION } from "@/prompts/job-normalize.v1";
 import { evaluateHardFilters, type FilterResult } from "./filters";
 import { normalizeJob } from "./normalize";
+import { embedAndRank } from "./prefilter";
 import { crossBoardSkips, prescreen, type PrescreenReason } from "./prescreen";
+import { recomputeScores } from "./score-run";
 
 /*
- * pnpm process: raw postings → pre-screen (code) → normalize (LLM) → hard filters (code).
+ * pnpm process: raw postings → pre-screen (code) → normalize (LLM) → hard filters (code)
+ * → embed passed jobs and rank them against the CV (prefilter). Scoring is a separate,
+ * paid step: pnpm score.
  *
  * The funnel is ordered by cost. Free checks run first and on everything; the paid LLM
  * call runs only on what survives them, and only once per posting version: a posting is
@@ -162,12 +167,23 @@ export interface ProcessSummary {
   filteredOut: number;
   costUsd: number;
   refilter: { checked: number; changed: number } | null;
+  /** Embedding and similarity step; an error string when it could not run (e.g. no OpenAI key). */
+  prefilter: { embedded: number; ranked: number } | { error: string } | null;
+  /** Stored scores re-added with the current config and filter facts (no LLM call). */
+  recompute: { checked: number; changed: number } | null;
 }
 
 /** Rows loaded per round: keeps memory flat without a query per posting. */
 const LOAD_BATCH = 50;
 
-export async function processJobs(deps: { db: Db; llm: LlmClient }, options: ProcessOptions = {}): Promise<ProcessSummary> {
+export interface ProcessDeps {
+  db: Db;
+  llm: LlmClient;
+  /** Lazy, so a missing OPENAI_API_KEY only skips the prefilter step. */
+  getEmbedder: () => Embedder;
+}
+
+export async function processJobs(deps: ProcessDeps, options: ProcessOptions = {}): Promise<ProcessSummary> {
   const now = options.now ?? new Date();
   const candidates = await loadProcessCandidates(deps.db, MAX_POSTING_AGE_DAYS + 1);
   const plan = planProcess(candidates, now, options);
@@ -182,6 +198,8 @@ export async function processJobs(deps: { db: Db; llm: LlmClient }, options: Pro
     filteredOut: 0,
     costUsd: 0,
     refilter: null,
+    prefilter: null,
+    recompute: null,
   };
   options.onPlan?.(summary.plan, chosen.length);
 
@@ -209,6 +227,15 @@ export async function processJobs(deps: { db: Db; llm: LlmClient }, options: Pro
     });
   }
 
-  if (!options.dryRun) summary.refilter = await refilterJobs(deps.db, now);
+  if (options.dryRun) return summary;
+  summary.refilter = await refilterJobs(deps.db, now);
+  try {
+    summary.prefilter = await embedAndRank(deps, { maxAgeDays: MAX_POSTING_AGE_DAYS, runTag: options.runTag });
+  } catch (error) {
+    // Normalized and filtered jobs are saved either way; the next run embeds what is missing.
+    summary.prefilter = { error: error instanceof Error ? error.message : String(error) };
+  }
+  const recompute = await recomputeScores(deps.db);
+  summary.recompute = { checked: recompute.checked, changed: recompute.changed };
   return summary;
 }

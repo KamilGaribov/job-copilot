@@ -10,14 +10,36 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
-import { JOB_LIST_VIEWS, listJobs, type JobListItem, type JobListQuery } from "@/db/queries/jobs";
+import {
+  JOB_LIST_VIEWS,
+  JOB_SORTS,
+  listJobs,
+  OPENED_FILTERS,
+  VERDICT_FILTERS,
+  type JobListItem,
+  type JobListQuery,
+} from "@/db/queries/jobs";
 import type { JobSource } from "@/db/schema";
 import { HOURS_FITS, type HoursFit } from "@/schemas/job";
-import { formatAge, formatStatedPay, formatUsdPerHour, HOURS_HINTS, HOURS_LABELS } from "./format";
+import {
+  formatAge,
+  formatOpened,
+  formatStatedPay,
+  formatUsdPerHour,
+  HOURS_HINTS,
+  HOURS_LABELS,
+  postingLinkLabel,
+  VERDICT_LABELS,
+  verdictVariant,
+} from "./format";
+import { PostingLink } from "./posting-link";
 
 const PAGE_SIZE = 50;
 const SOURCES: readonly JobSource[] = [...INGEST_SOURCES, "manual"];
 const VIEW_LABELS = { passed: "Passed filters", filtered: "Filtered out", all: "All" } as const;
+const VERDICT_FILTER_LABELS = { ...VERDICT_LABELS, unscored: "Not scored yet" } as const;
+const OPENED_LABELS = { not_opened: "Not opened", opened: "Opened" } as const;
+const SORT_LABELS = { match: "Best match", newest: "Newest" } as const;
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -32,6 +54,9 @@ function parseQuery(params: SearchParams): JobListQuery {
     view: oneOf(JOB_LIST_VIEWS, first(params.view)) ?? "passed",
     source: oneOf(SOURCES, first(params.source)),
     hours: oneOf(HOURS_FITS, first(params.hours)),
+    verdict: oneOf(VERDICT_FILTERS, first(params.verdict)),
+    opened: oneOf(OPENED_FILTERS, first(params.opened)),
+    sort: oneOf(JOB_SORTS, first(params.sort)) ?? "match",
     aiOnly: first(params.ai) === "1",
     search: first(params.q)?.trim().slice(0, 100) || null,
     maxAgeDays: MAX_POSTING_AGE_DAYS,
@@ -45,6 +70,9 @@ function pageHref(query: JobListQuery, page: number): string {
   if (query.view !== "passed") params.set("view", query.view);
   if (query.source) params.set("source", query.source);
   if (query.hours) params.set("hours", query.hours);
+  if (query.verdict) params.set("verdict", query.verdict);
+  if (query.opened) params.set("opened", query.opened);
+  if (query.sort !== "match") params.set("sort", query.sort);
   if (query.aiOnly) params.set("ai", "1");
   if (query.search) params.set("q", query.search);
   if (page > 1) params.set("page", String(page));
@@ -59,9 +87,8 @@ export default function JobsPage(props: PageProps<"/jobs">) {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Jobs</h1>
           <p className="text-sm text-muted-foreground">
-            Remote postings from the last {MAX_POSTING_AGE_DAYS} days, normalized and checked by the hard filters. Flexible
-            hours first, then postings that do not state hours, then fixed schedules that fit Baku time. Scores arrive in
-            Milestone 5.
+            Remote postings from the last {MAX_POSTING_AGE_DAYS} days that passed the hard filters, best match first: scored
+            jobs by score, then unscored ones by how close they are to your CV. Open a job for the reasons behind its score.
           </p>
         </div>
         <Link href="/jobs/new" className={buttonVariants({ variant: "outline" })}>
@@ -98,7 +125,8 @@ async function JobsList({ searchParams }: { searchParams: Promise<SearchParams> 
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[42%]">Job</TableHead>
+                  <TableHead className="w-20">Score</TableHead>
+                  <TableHead className="w-[40%]">Job</TableHead>
                   <TableHead>Location</TableHead>
                   <TableHead>Hours</TableHead>
                   <TableHead>Pay</TableHead>
@@ -121,8 +149,8 @@ async function JobsList({ searchParams }: { searchParams: Promise<SearchParams> 
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">
-        Each title links to the posting at its source, and the source is named under it, as the providers&apos; terms
-        ask. Applying always happens there, by you.
+        Each job links to the posting at its source, and the source is named next to the link, as the providers&apos;
+        terms ask. Applying always happens there, by you. Opening a posting from here marks it as opened.
       </p>
     </>
   );
@@ -147,6 +175,22 @@ function FilterBar({ query }: { query: JobListQuery }) {
           </option>
         ))}
       </select>
+      <select name="verdict" defaultValue={query.verdict ?? ""} className={select} aria-label="Verdict">
+        <option value="">Any verdict</option>
+        {VERDICT_FILTERS.map((verdict) => (
+          <option key={verdict} value={verdict}>
+            {VERDICT_FILTER_LABELS[verdict]}
+          </option>
+        ))}
+      </select>
+      <select name="opened" defaultValue={query.opened ?? ""} className={select} aria-label="Opened">
+        <option value="">Opened or not</option>
+        {OPENED_FILTERS.map((opened) => (
+          <option key={opened} value={opened}>
+            {OPENED_LABELS[opened]}
+          </option>
+        ))}
+      </select>
       <select name="source" defaultValue={query.source ?? ""} className={select} aria-label="Source">
         <option value="">All sources</option>
         {SOURCES.map((source) => (
@@ -160,6 +204,13 @@ function FilterBar({ query }: { query: JobListQuery }) {
         AI roles
       </label>
       <Input name="q" defaultValue={query.search ?? ""} placeholder="Title or company" className="h-8 w-48" />
+      <select name="sort" defaultValue={query.sort} className={select} aria-label="Sort">
+        {JOB_SORTS.map((sort) => (
+          <option key={sort} value={sort}>
+            {SORT_LABELS[sort]}
+          </option>
+        ))}
+      </select>
       <Button type="submit" size="sm">
         Apply
       </Button>
@@ -179,25 +230,42 @@ function JobRow({ job }: { job: JobListItem }) {
   const notes = [...job.normalizeWarnings, ...job.filterWarnings];
 
   return (
-    <TableRow className="align-top">
+    <TableRow className={job.openedAt ? "align-top opacity-70" : "align-top"}>
+      <TableCell>
+        {job.score !== null && job.verdict ? (
+          <div className="flex flex-col items-start gap-1" title={job.scoreStale ? "The posting changed after this score." : undefined}>
+            <span className="text-lg font-semibold tabular-nums">
+              {job.score}
+              {job.scoreStale && <span className="text-xs text-muted-foreground">*</span>}
+            </span>
+            <Badge variant={verdictVariant(job.verdict)}>{VERDICT_LABELS[job.verdict]}</Badge>
+          </div>
+        ) : (
+          <Muted>—</Muted>
+        )}
+      </TableCell>
       <TableCell className="whitespace-normal">
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            {job.url ? (
-              // A plain followed link without noreferrer: boards like Remote OK ask for a link back they can see.
-              <a href={job.url} target="_blank" rel="noopener" className="font-medium hover:underline">
-                {job.title}
-              </a>
-            ) : (
-              <span className="font-medium">{job.title}</span>
-            )}
+            <Link href={`/jobs/${job.id}`} className="font-medium hover:underline">
+              {job.title}
+            </Link>
             {job.aiRelated && <Badge variant="secondary">AI</Badge>}
             {job.seniority !== "unknown" && <Badge variant="outline">{job.seniority}</Badge>}
           </div>
           <p className="text-sm text-muted-foreground">
-            {job.company ?? "Company not named"} · via {SOURCE_LABELS[job.source]}
+            {job.company ?? "Company not named"}
             {job.employmentType && job.employmentType !== "unknown" && ` · ${job.employmentType.replace("_", " ")}`}
           </p>
+          {job.url ? (
+            <PostingLink
+              jobId={job.id}
+              label={postingLinkLabel(job.source, SOURCE_LABELS[job.source])}
+              openedLabel={formatOpened(job.openedAt)}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">via {SOURCE_LABELS[job.source]}</p>
+          )}
           {job.summary && <p className="text-sm">{job.summary}</p>}
           {job.mustHaveSkills.length > 0 && (
             <p className="text-xs text-muted-foreground">{job.mustHaveSkills.slice(0, 8).join(" · ")}</p>
