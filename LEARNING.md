@@ -171,3 +171,102 @@ One vector for a whole document averages all its topics. Per-bullet vectors let 
 
 **Q3. An extraction call fails in production. How do you find out why, and what do you do?**
 Every call is logged with model, prompt version, tokens, latency, `stop_reason` and a content-free error. `max_tokens` means the output limit is too low or the input too long. `refusal` means a safety classifier declined: retrying won't help, so use a fallback model or surface it to the user. A schema validation error means the output broke a rule the schema could only hint at, so tighten the prompt or the schema. 429/5xx/network errors are transient and already retried with backoff by the SDK. If the profile is saved but embeddings failed, the data is kept and only the vectors are recomputed later.
+
+---
+
+## Milestone 3: Ingestion from public job APIs
+
+Milestone 3 makes no LLM calls. It decides what the LLM will read in every later step, so it shapes quality and cost more than any prompt. Measured on the first real run (2026-12-23):
+
+- **Collected:** 3,309 postings (Greenhouse 2,306, Ashby 665, Hacker News 227, Lever 99, Remotive 12) from 30 company boards, the Remotive feed and the December "Who is hiring?" thread.
+- **Timing:** fetching everything over the network took 14.8 s. Re-running from the cache took 2.3 s and wrote nothing: 3,309 unchanged.
+- **Size:** `jobs_raw` holds 42 MB.
+
+### 1. Garbage in, garbage out: what the LLM will read
+
+Every posting is converted from HTML to plain text **once, at ingest** (`htmlToText`), for three reasons:
+
+- **Tokens.** Markup is pure cost. The text is on average 29% shorter than the HTML on Greenhouse, 27% on Ashby, 19% on Lever and 69% on Remotive. The description is the largest part of every normalization and scoring prompt, so that share is saved on every later LLM call.
+- **Safety.** The UI shows the text, never the source HTML, so a posting cannot inject markup or scripts into the app. The text is still *untrusted*: Milestone 4 wraps it in `<job_posting>` tags and tells the model it is data, not instructions (prompt-injection defense).
+- **Signal.** Facts the source states in its own fields (workplace type, compensation, employment type) are kept as labelled `sourceFields` next to the text. They are often more reliable than the prose. Example: Datadog's "Pay Transparency Range" custom field holds a real salary range. The normalizer will get both.
+
+A rough budget for Milestone 4: an average posting is about 6,900 characters, about 1,700 tokens (English averages about 4 characters per token). Normalizing all 3,309 postings once is therefore about 6M input tokens, roughly $0.60 on Haiku 5.5 before output. A cheap code pre-screen (job title, obviously onsite locations) before the LLM will cut most of that, because most postings on big boards are not engineering roles.
+
+### 2. One adapter per source, validated at the boundary
+
+Every source implements the same interface, `fetchJobs(http) → { jobs: RawJob[], targets }`, so the ingest script treats them alike. Adding a source means one parser and one fixture.
+
+- **Zod at the boundary.** API responses are external data. Each parser validates the envelope (no `jobs` array means the response is unusable), then **validates each item on its own**. One odd item is reported and skipped; the rest of the board is kept. This was not theoretical. On the first real run, 196 Datadog postings failed because a custom field held an object (`{unit, min_value, max_value}`) where the schema expected text. Per-item validation contained the damage to one board, and the fix was to make the free-form field lenient and format the currency range.
+- **Lenient where the data is free-form, strict where we depend on it.** Ids and titles are required. Optional fields are `nullish`. Ids are accepted as string or number, because Remotive switched to strings and Hacker News uses numbers.
+- **The raw item is kept** in `jobs_raw.payload`, so a parser bug can be fixed and the data re-parsed without fetching again.
+
+### 3. Deduplication: exact keys now, similarity later
+
+Two keys, both computed in `src/pipeline/dedupe.ts`:
+
+1. **Canonical URL.** The same link written differently: tracking parameters (`utm_*`, `gh_src`, `lever-source`), `www.`, a trailing slash, `job-boards.greenhouse.io` vs `boards.greenhouse.io`, or the application page (`/apply`, `/application`) instead of the posting. This catches a link pasted at `/jobs/new` (Milestone 4) for a job already ingested.
+2. **Content hash.** sha256 over the normalized title, company, location and description (lowercase, letters and digits only). This catches a requisition reopened under a new id. The first run found 4 such copies.
+
+**Why the location is part of the hash.** Boards publish one posting per region with identical text ("Remote, US" and "Remote, EMEA"). If those collapsed into one, the US copy could be kept, filtered out, and the EMEA copy, the one that matters from Baku, never seen. Missing a fitting job is worse than paying for one extra normalization.
+
+**What hashing cannot do.** The same job rewritten for another board ("We're hiring!" vs "Join us") hashes differently. That is a *near-duplicate*, and it needs similarity, not equality. Options: MinHash/SimHash over word shingles, or cosine similarity between job embeddings above a threshold such as 0.97. We will have job embeddings in Milestone 5, so near-duplicate detection can reuse them.
+
+Duplicates are **stored, not dropped**, with `duplicate_of_id` pointing at the original. Future runs recognize them without re-checking, and the pipeline simply skips them.
+
+### 4. Idempotent, incremental ingestion
+
+Running `pnpm ingest` twice must not create anything twice, and later steps should only pay for what changed.
+
+- **Plan, then write.** `planIngest()` is a pure function. Given the incoming postings and the known dedupe keys, it decides per posting: *touch* (known, unchanged: only `last_seen_at`), *update* (known, content changed), *insert* (new), or *insert as duplicate*. Every dedupe rule is unit-tested without a database. `applyIngestPlan()` then writes it all in one transaction, so a failed run leaves the table as it was.
+- **Timestamps that drive the pipeline.**
+  - `content_updated_at` tells Milestone 4 which postings need (re)normalization: only new or edited ones go to the LLM again.
+  - `last_seen_at` tells us a posting has disappeared from its board, which usually means it closed.
+- **Trade-off.** The planner loads the keys of every stored posting (six small columns per row). That is fine for tens of thousands of rows. At millions it would switch to per-batch lookups or `INSERT … ON CONFLICT`.
+
+### 5. Being a good API citizen
+
+All requests go through one client (`createHttpClient`):
+
+- **Descriptive User-Agent with no personal data:** `JobCopilot/0.1 (personal job search tool; reads public job board APIs only)`. Providers can see what the traffic is without learning who runs it.
+- **At most one request per host per second.** Slots are reserved synchronously, so even sources running in parallel queue up per host.
+- **Retries only for what can succeed on retry:** 429, 5xx, timeouts and network errors. Exponential backoff with jitter (1 s, 2 s, 4 s), honoring `Retry-After` up to a cap. A 404 (wrong board token) or a non-JSON body fails at once.
+- **Response cache** in `.cache/sources/` with a TTL per source. `--fresh` skips the TTL but never a provider's stated limit. Remotive asks for at most 4 requests a day, so its 6-hour floor (`minRefetchMs`) is enforced even with `--fresh`.
+- **Attribution.** Remotive requires a link back to the job on Remotive and its name as the source. HN posts link to the original comment. We keep the source URL as the job URL and show source names in the UI (`SOURCE_LABELS`).
+
+**Alternatives we did not take.**
+- *Scraping LinkedIn or Indeed:* forbidden by their terms and brittle.
+- *Remotive's paid API:* starts at $5k/month.
+- *A queue (BullMQ, Temporal):* unnecessary at a few thousand jobs a day; a script is enough.
+- *The official HN Firebase API:* one request per comment (hundreds per thread), versus one request on Algolia.
+- *A full HTML-to-text library:* our input is simple job-board HTML; a converter of about 80 lines, with tests, is easier to reason about. Entity decoding uses the `entities` package because the full entity table is not worth rewriting.
+
+### 6. Fixtures and live contract tests
+
+- **Unit tests run on fixtures** in `tests/fixtures/sources/`. Each file copies a real response's *shape*: field names, nesting, Greenhouse's double-encoded HTML, string-or-number ids, unlisted Ashby jobs, deleted HN comments. The *content* is invented, because the repo should not redistribute real postings or Hacker News usernames.
+- **`pnpm test:live` adds a contract test** (`sources.live.test.ts`). It runs the real parsers on real responses from one board per source and asserts that nothing is invalid. When a provider renames a field, this fails before the pipeline silently loses data. It found a real case on day one: top-level HN comments like "." that are not job posts. The parser now skips posts shorter than 40 characters.
+
+**Where it lives.**
+
+| Part | Files |
+| --- | --- |
+| Sources | `config/companies.ts` (30 verified boards), `config/sources.ts` (User-Agent, TTLs, limits, attribution) |
+| Adapters | `src/sources/greenhouse.ts`, `lever.ts`, `ashby.ts`, `remotive.ts`, `hn.ts`, shared `board.ts` |
+| HTML → text | `src/sources/html.ts` (`htmlToText`) |
+| HTTP client | `src/sources/http.ts` (`createHttpClient`, `createFileCache`) |
+| Validation helpers | `src/sources/parse.ts` (`parseItems`) |
+| Dedupe | `src/pipeline/dedupe.ts` (`canonicalizeUrl`, `contentHash`) |
+| Ingest planning | `src/pipeline/ingest.ts` (`planIngest`, `ingestJobs`) |
+| Database writes | `src/db/queries/jobs-raw.ts` (`applyIngestPlan`) |
+| CLI | `scripts/ingest.ts` |
+| Tests | `src/sources/*.test.ts`, `src/pipeline/dedupe.test.ts`, `src/pipeline/ingest.test.ts` |
+
+### Interview questions
+
+**Q1. How do you deduplicate job postings collected from several sources?**
+In layers. First the source's own id: the same posting seen again is an update, not a new row. Then two exact keys across sources: a canonical URL (tracking params, host aliases and apply-page suffixes removed) and a hash of the normalized title, company, location and description. Location is in the hash on purpose, so per-region copies with the same text stay separate, because region decides eligibility. Exact keys miss the same job reworded for another board. For that you need similarity: MinHash over shingles, or embedding cosine similarity above a high threshold, which is cheap once job embeddings exist. Duplicates are stored with a pointer to the original rather than dropped, so later runs don't re-check them.
+
+**Q2. How do you make an ingestion pipeline safe to re-run and cheap downstream?**
+Make it idempotent: key every posting by (source, external id), compare a content hash, and only touch, update or insert accordingly, in one transaction. Separate deciding from writing: a pure planner that is unit-tested, then a small write layer. Track when content last changed, so the expensive LLM steps only process new or edited postings, and when a posting was last seen, so closed ones can be hidden. Keep the raw payload, so a parser fix doesn't need a refetch. Here a second run took 2.3 s and wrote nothing.
+
+**Q3. How do you call third-party APIs politely and robustly?**
+Identify the client honestly without personal data. Throttle per host. Retry only transient failures (429, 5xx, timeouts, network errors) with exponential backoff, jitter and `Retry-After`, and fail fast on 4xx. Set a timeout on every request. Cache responses with a TTL, and treat a provider's stated limit as a hard floor that a "force refresh" flag cannot bypass. Validate every response at the boundary, item by item, so one changed field costs one item, not the whole source. Follow each provider's terms, including attribution, and run a contract test against the live API to catch shape changes early.

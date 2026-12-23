@@ -29,6 +29,13 @@
       "when": 1798034136907,
       "tag": "0003_profile_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798036945893,
+      "tag": "0004_jobs_raw_ingest_fields",
+      "breakpoints": true
     }
   ]
 }

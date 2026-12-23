@@ -1,0 +1,68 @@
+{
+  "jobs": [
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/examplecorp/jobs/4000001?gh_src=newsletter",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 3000001,
+      "location": { "name": "Remote - EMEA" },
+      "metadata": [
+        { "id": 101, "name": "Time Type", "value": "Full time", "value_type": "single_select" },
+        {
+          "id": 102,
+          "name": "Pay Transparency Range",
+          "value": { "unit": "USD", "max_value": "150000.0", "min_value": "120000.0" },
+          "value_type": "currency_range"
+        },
+        { "id": 103, "name": "Early Career Time Type", "value": null, "value_type": "single_select" },
+        { "id": 104, "name": "Tech Stack", "value": ["TypeScript", "Postgres"], "value_type": "multi_select" }
+      ],
+      "id": 4000001,
+      "updated_at": "2026-12-20T10:00:00-05:00",
+      "requisition_id": "ENG-101",
+      "title": "  Senior Full-Stack Engineer ",
+      "company_name": "Example Corp",
+      "first_published": "2026-12-18T09:30:00-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;&lt;strong&gt;About the role&lt;/strong&gt;&lt;/p&gt;\n&lt;p&gt;Build our TypeScript &amp;amp; React product.&amp;nbsp;Work from anywhere in EMEA.&lt;/p&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;p&gt;5+ years with Node.js&lt;/p&gt;&lt;/li&gt;\n&lt;li&gt;Postgres&lt;/li&gt;\n&lt;/ul&gt;\n&lt;p&gt;&lt;a href=&quot;https://example.com/benefits&quot;&gt;Our benefits&lt;/a&gt;&lt;/p&gt;",
+      "departments": [{ "id": 11, "name": "Engineering", "child_ids": [], "parent_id": null }],
+      "offices": [],
+      "ai_disclaimer": null,
+      "include_ai_disclaimer": false,
+      "ai_opt_out_request_url": "http://app.greenhouse.io/ai_opt_out_request/job_post/4000001/ai_opt_out"
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/examplecorp/jobs/4000002",
+      "data_compliance": [],
+      "internal_job_id": 3000002,
+      "location": null,
+      "metadata": null,
+      "id": 4000002,
+      "updated_at": "2026-12-21T08:15:00-05:00",
+      "requisition_id": "n/a",
+      "title": "Frontend Engineer",
+      "first_published": null,
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;div&gt;&lt;h2&gt;What you will do&lt;/h2&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;p&gt;Ship &amp;lt;Suspense&amp;gt; boundaries.&lt;br&gt;Second line.&lt;/p&gt;&lt;/div&gt;",
+      "departments": [],
+      "offices": []
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/examplecorp/jobs/4000003",
+      "id": 4000003,
+      "title": null,
+      "content": "&lt;p&gt;A posting without a title.&lt;/p&gt;"
+    }
+  ],
+  "meta": { "total": 3 }
+}

@@ -2,7 +2,7 @@
 
 A personal, AI-assisted job search tool. It collects remote job postings from public APIs, normalizes them with an LLM, filters and ranks them against my CV, and drafts tailored cover letters that cite only facts from that CV. **I review and submit every application myself.** Nothing is auto-applied and no site is scraped.
 
-> Status: **Milestone 2 of 8 (profile: CV → structured profile → embeddings)**. Sections marked _(coming)_ are filled in as milestones land.
+> Status: **Milestone 3 of 8 (ingestion: five public job sources → deduplicated raw postings)**. Sections marked _(coming)_ are filled in as milestones land.
 
 ## Core loop
 
@@ -45,6 +45,7 @@ pnpm install
 cp .env.example .env        # add OPENAI_API_KEY; Anthropic key or `ant auth login`
 pnpm db:up                  # Postgres 16 + pgvector on localhost:5432
 pnpm db:migrate             # enables pgvector, creates tables
+pnpm ingest                 # fetch postings from the public job APIs (~15 s)
 pnpm dev                    # http://localhost:3000 → /profile to upload your CV
 ```
 
@@ -54,21 +55,22 @@ pnpm dev                    # http://localhost:3000 → /profile to upload your 
 | --- | --- |
 | `pnpm dev` / `build` / `start` | Next.js |
 | `pnpm test` | Unit tests (no network, no API cost) |
-| `pnpm test:live` | Live checks against the real APIs (costs about $0.001 per run) |
+| `pnpm test:live` | Live checks against the real APIs: the LLM check costs about $0.001, the source contract checks are free |
 | `pnpm profile:import <cv.pdf>` | Import a CV from the command line (same pipeline as the upload form) |
+| `pnpm ingest` | Fetch postings from all sources into `jobs_raw` (deduplicated, idempotent). Flags: `--source lever,hn`, `--fresh`, `--dry-run`, `--verbose` |
 | `pnpm typecheck` / `lint` | `tsc --noEmit` / ESLint |
 | `pnpm db:up` / `db:down` | Start / stop the database container |
 | `pnpm db:generate` / `db:migrate` / `db:studio` | Drizzle migrations and browser |
-| `pnpm ingest`, `pnpm process`, `pnpm eval:*` | _(coming in milestones 3–7)_ |
+| `pnpm process`, `pnpm eval:*` | _(coming in milestones 4–7)_ |
 
 ## Project structure
 
 ```
-config/        model routing, price table, embedding settings (filters, companies: coming)
+config/        model routing, prices, embeddings, job sources and company boards (filters: coming)
 drizzle/       SQL migrations (0000 enables pgvector)
 evals/         eval datasets and results (coming)
-scripts/       CLI entry points (profile:import; ingest/process/evals coming)
-tests/fixtures/ fictional test data (sample CV PDF)
+scripts/       CLI entry points (profile:import, ingest; process/evals coming)
+tests/fixtures/ fictional test data (sample CV PDF, source API responses)
 src/app/       Next.js routes
 src/db/        Drizzle schema, client, queries
 src/env.ts     Zod-validated environment
@@ -77,13 +79,29 @@ src/embeddings/ embedding provider interface (OpenAI implementation), batching, 
 src/prompts/   versioned prompts (profile-extract.v1) and the untrusted-text wrapper
 src/schemas/   Zod schemas shared by prompts, DB and UI
 src/pdf/       PDF → text (unpdf)
-src/pipeline/  orchestration (CV import, re-embedding)
-src/sources/ src/evals/   (coming)
+src/sources/   one adapter per job source, HTML → text, polite HTTP client with cache
+src/pipeline/  orchestration (CV import, ingest planning and dedupe)
+src/evals/     (coming)
 ```
+
+## Job sources and attribution
+
+Only public APIs meant for reuse. Nothing is scraped and nothing is submitted automatically. Every request carries the User-Agent `JobCopilot/0.1 (personal job search tool; reads public job board APIs only)`, goes at most once per second per host, and is cached in `.cache/sources/`.
+
+| Source | Endpoint | Limits we respect | Attribution |
+| --- | --- | --- | --- |
+| Greenhouse | `boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true` | 1 req/s, 2 h cache | Link to the posting |
+| Lever | `api.lever.co/v0/postings/{token}?mode=json` | 1 req/s, 2 h cache | Link to the posting |
+| Ashby | `api.ashbyhq.com/posting-api/job-board/{token}?includeCompensation=true` | 1 req/s, 2 h cache | Link to the posting |
+| Remotive | `remotive.com/api/remote-jobs?category=software-dev` | At most 4 requests a day (6 h floor, even with `--fresh`) | Link back to the job on Remotive and name Remotive as the source |
+| Hacker News | Algolia HN API: newest "Ask HN: Who is hiring?" thread, one request for the whole tree | 3 h cache | Link to the original comment |
+| Pasted by hand | `/jobs/new` _(Milestone 4)_ | Never fetched: only the text you paste | Your own link |
+
+The 30 company boards live in `config/companies.ts`. Each was checked against its live API before it was added. `pnpm ingest --dry-run` re-checks them all without writing anything.
 
 ## Data model
 
-`profile` (single row) → `profile_items` (one per CV bullet, embedded) · `jobs_raw` (untouched source payloads) → `jobs` (normalized + filter results + embedding) → `scores` (model, prompt version, per-dimension points) · `applications` (status, follow-up, cover letter) · `llm_calls` (tokens, cost, latency, model, errors for every call).
+`profile` (single row) → `profile_items` (one per CV bullet, embedded) · `jobs_raw` (source payload, plain-text description, dedupe keys, last seen) → `jobs` (normalized + filter results + embedding) → `scores` (model, prompt version, per-dimension points) · `applications` (status, follow-up, cover letter) · `llm_calls` (tokens, cost, latency, model, errors for every call).
 
 ## Architecture _(coming in Milestone 8)_
 

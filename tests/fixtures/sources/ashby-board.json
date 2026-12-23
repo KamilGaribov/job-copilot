@@ -1,0 +1,65 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "0b1e8c3a-1111-4a2b-9c3d-123456789abc",
+      "title": "Senior Product Engineer",
+      "department": "Engineering",
+      "team": "Growth",
+      "employmentType": "FullTime",
+      "location": "Remote (EMEA)",
+      "shouldDisplayCompensationOnJobPostings": true,
+      "secondaryLocations": [
+        { "location": "Europe", "address": { "postalAddress": { "addressCountry": "European Union" } } },
+        { "location": "Remote (EMEA)", "address": null }
+      ],
+      "publishedAt": "2026-12-15T12:00:00.000+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "address": { "postalAddress": { "addressCountry": "Germany" } },
+      "jobUrl": "https://jobs.ashbyhq.com/Demo/0b1e8c3a-1111-4a2b-9c3d-123456789abc",
+      "applyUrl": "https://jobs.ashbyhq.com/Demo/0b1e8c3a-1111-4a2b-9c3d-123456789abc/application",
+      "descriptionHtml": "<p>Build product features end to end.</p>",
+      "descriptionPlain": "Build product features end to end.\n\n\n\nYou will own Next.js and Node services.",
+      "compensation": {
+        "compensationTierSummary": "€80K – €110K • Offers Equity",
+        "scrapeableCompensationSalarySummary": "€80K - €110K",
+        "compensationTiers": [],
+        "summaryComponents": []
+      }
+    },
+    {
+      "id": "0b1e8c3a-2222-4a2b-9c3d-123456789abc",
+      "title": "Internal Transfer Only",
+      "location": "Remote",
+      "secondaryLocations": [],
+      "publishedAt": "2026-12-16T12:00:00.000+00:00",
+      "isListed": false,
+      "isRemote": true,
+      "jobUrl": "https://jobs.ashbyhq.com/Demo/0b1e8c3a-2222-4a2b-9c3d-123456789abc",
+      "descriptionPlain": "Not advertised.",
+      "compensation": null
+    },
+    {
+      "id": "0b1e8c3a-3333-4a2b-9c3d-123456789abc",
+      "title": "AI Engineer",
+      "department": "Research",
+      "employmentType": "Contract",
+      "location": "San Francisco",
+      "secondaryLocations": [],
+      "publishedAt": "not a date",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "jobUrl": "https://jobs.ashbyhq.com/Demo/0b1e8c3a-3333-4a2b-9c3d-123456789abc",
+      "descriptionHtml": "<ul><li>Evaluate LLM outputs</li><li>Ship RAG features</li></ul>",
+      "compensation": {
+        "compensationTierSummary": null,
+        "scrapeableCompensationSalarySummary": null,
+        "compensationTiers": [],
+        "summaryComponents": []
+      }
+    }
+  ]
+}

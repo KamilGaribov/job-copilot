@@ -1,9 +1,12 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { LLM_TASKS, resolveTaskModel } from "@config/models";
+import { SOURCE_LABELS } from "@config/sources";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { getDb } from "@/db/client";
+import { getSourceSummary } from "@/db/queries/jobs-raw";
 import { getSystemStatus } from "@/db/queries/system";
 
 export default function DashboardPage() {
@@ -21,6 +24,9 @@ export default function DashboardPage() {
         </Suspense>
         <Suspense fallback={<LoadingCard title="Model routing" />}>
           <ModelRoutingCard />
+        </Suspense>
+        <Suspense fallback={<LoadingCard title="Job sources" />}>
+          <SourcesCard />
         </Suspense>
       </div>
     </div>
@@ -130,6 +136,61 @@ async function ModelRoutingCard() {
             ))}
           </TableBody>
         </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function formatAgo(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
+}
+
+async function SourcesCard() {
+  await connection();
+  // A missing table or DB outage is already shown by the status card.
+  const sources = await getSourceSummary(getDb()).catch(() => null);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Job sources</CardTitle>
+        <CardDescription>
+          Raw postings per source. Refresh with <code>pnpm ingest</code>.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!sources || sources.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No postings yet. Run <code>pnpm ingest</code>.
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Source</TableHead>
+                <TableHead className="text-right">Postings</TableHead>
+                <TableHead className="text-right">Duplicates</TableHead>
+                <TableHead className="text-right">Last seen</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sources.map((row) => (
+                <TableRow key={row.source}>
+                  <TableCell>{SOURCE_LABELS[row.source]}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.postings.toLocaleString("en-US")}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.duplicates}</TableCell>
+                  <TableCell className="text-right text-muted-foreground">
+                    {formatAgo(row.secondsSinceSeen)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
       </CardContent>
     </Card>
   );

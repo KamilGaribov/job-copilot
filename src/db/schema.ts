@@ -16,21 +16,18 @@ import {
   timestamp,
   uniqueIndex,
   vector,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { EMBEDDING_DIMENSIONS } from "@config/embeddings";
+import { INGEST_SOURCES } from "@config/sources";
 
 // ---------------------------------------------------------------------------
 // Enums
 // ---------------------------------------------------------------------------
 
-export const jobSourceEnum = pgEnum("job_source", [
-  "greenhouse",
-  "lever",
-  "ashby",
-  "remotive",
-  "hn",
-  "manual",
-]);
+/** The ingest sources (config/sources.ts) plus jobs pasted by hand at /jobs/new. */
+export const jobSourceEnum = pgEnum("job_source", [...INGEST_SOURCES, "manual"]);
+export type JobSource = (typeof jobSourceEnum.enumValues)[number];
 
 /** Where a job is in the pipeline. Filter results live in their own columns. */
 export const jobStatusEnum = pgEnum("job_status", [
@@ -134,13 +131,33 @@ export const jobsRaw = pgTable(
     id: serial("id").primaryKey(),
     source: jobSourceEnum("source").notNull(),
     externalId: text("external_id").notNull(),
+    /** Link to the posting at its source (also the attribution link for Remotive and HN). */
     url: text("url"),
     /** URL without tracking params, trailing slash, etc. First dedupe key. */
     canonicalUrl: text("canonical_url"),
-    /** sha256 of normalized title + company + description. Second dedupe key (cross-source). */
+    /** sha256 of normalized title + company + location + description. Second dedupe key. */
     contentHash: text("content_hash").notNull(),
+
+    // --- Common fields parsed from the source item (before any LLM) ---
+    title: text("title"),
+    company: text("company"),
+    location: text("location"),
+    /** Plain text: source HTML is converted once at ingest and never rendered. */
+    description: text("description").notNull(),
+    /** Labelled facts the source states outside the description (workplace type, pay, ...). */
+    sourceFields: jsonb("source_fields").$type<Record<string, string>>().notNull().default({}),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+
+    /** The untouched item from the source API. */
     payload: jsonb("payload").notNull(),
+    /** First time this posting was fetched. */
     fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Last ingest run that still saw it. A posting that stops appearing has likely closed. */
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Last time the content hash changed. Normalization reruns when this is newer than the job row. */
+    contentUpdatedAt: timestamp("content_updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Set when another row already holds the same posting. Duplicates are kept but never processed. */
+    duplicateOfId: integer("duplicate_of_id").references((): AnyPgColumn => jobsRaw.id, { onDelete: "set null" }),
   },
   (t) => [
     uniqueIndex("jobs_raw_source_external_idx").on(t.source, t.externalId),

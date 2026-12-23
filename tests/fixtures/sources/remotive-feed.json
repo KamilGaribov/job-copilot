@@ -1,0 +1,42 @@
+{
+  "00-warning": "Remotive main domain moved to remotive.com ! Please make your API calls on remotive.com/api/remote-jobs instead of remotive.io now ;)",
+  "0-legal-notice": "Legal warning - (shortened for the fixture) Please link back to the URL found on Remotive AND mention Remotive as a source. We advise max. 4 times a day.",
+  "job-count": 3,
+  "total-job-count": 3,
+  "jobs": [
+    {
+      "id": "2000001",
+      "url": "https://remotive.com/remote-jobs/software-development/senior-node-engineer-2000001",
+      "title": "Senior Node.js Engineer",
+      "company_name": "Fictional Apps",
+      "company_logo": "https://remotive.com/job/2000001/logo",
+      "category": "Software Development",
+      "tags": ["node.js", "typescript", "aws"],
+      "job_type": "contract",
+      "publication_date": "2026-12-18T17:17:18",
+      "candidate_required_location": "Europe, Western Asia (Middle East)",
+      "salary": "$45 - $60 /hour",
+      "description": "<p><strong>Who we are</strong></p><p>Fictional Apps builds &quot;boring&quot; software.</p><ul><li>Node.js</li><li>AWS Lambda</li></ul>",
+      "company_logo_url": "https://remotive.com/job/2000001/logo"
+    },
+    {
+      "id": 2000002,
+      "url": "https://remotive.com/remote-jobs/software-development/react-developer-2000002",
+      "title": "React Developer",
+      "company_name": "Another Example Ltd",
+      "company_logo": null,
+      "category": "Software Development",
+      "tags": [],
+      "job_type": "full_time",
+      "publication_date": "2026-12-19T08:00:00",
+      "candidate_required_location": "Worldwide",
+      "salary": "",
+      "description": "<p>Remote-first team.</p>"
+    },
+    {
+      "id": 2000003,
+      "title": "Missing URL",
+      "company_name": "Broken Inc"
+    }
+  ]
+}

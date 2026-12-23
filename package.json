@@ -17,7 +17,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "profile:import": "tsx --env-file=.env scripts/import-cv.ts"
+    "profile:import": "tsx --env-file=.env scripts/import-cv.ts",
+    "ingest": "tsx --env-file=.env scripts/ingest.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
@@ -25,6 +26,7 @@
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "drizzle-orm": "^0.45.4",
+    "entities": "^9.0.0",
     "lucide-react": "^1.81.0",
     "next": "16.4.6",
     "openai": "^7.65.0",

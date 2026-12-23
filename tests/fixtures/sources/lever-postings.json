@@ -1,0 +1,50 @@
+[
+  {
+    "additionalPlain": "Compensation\nThe base salary range for this role is $90K–$140K annually.",
+    "additional": "<div><b>Compensation</b></div><div>The base salary range for this role is $90K–$140K annually.</div>",
+    "categories": {
+      "commitment": "Full-time (remote)",
+      "department": "Engineering",
+      "location": "Remote - Europe",
+      "team": "Platform",
+      "allLocations": ["Remote - Europe", "Remote - Middle East"]
+    },
+    "createdAt": 1797595200000,
+    "descriptionPlain": "Sample Labs builds tools for data teams.\n \nWe are hiring a Senior TypeScript Engineer.",
+    "description": "<div>Sample Labs builds tools for data teams.</div><div><br></div><div>We are hiring a Senior TypeScript Engineer.</div>",
+    "descriptionBody": "<div>We are hiring a Senior TypeScript Engineer.</div>",
+    "descriptionBodyPlain": "We are hiring a Senior TypeScript Engineer.",
+    "id": "11111111-2222-4333-8444-555555555555",
+    "lists": [
+      { "text": "What you bring", "content": "<li>5+ years of TypeScript</li><li>Experience with Postgres &amp; Redis</li>" },
+      { "text": "Nice to have", "content": "<li>LLM integrations</li>" }
+    ],
+    "opening": "<div>Sample Labs builds tools for data teams.</div>",
+    "openingPlain": "Sample Labs builds tools for data teams.",
+    "text": "Senior TypeScript Engineer",
+    "country": "DE",
+    "workplaceType": "remote",
+    "salaryRange": { "currency": "USD", "interval": "per-year-salary", "min": 90000, "max": 140000 },
+    "hostedUrl": "https://jobs.lever.co/samplelabs/11111111-2222-4333-8444-555555555555",
+    "applyUrl": "https://jobs.lever.co/samplelabs/11111111-2222-4333-8444-555555555555/apply"
+  },
+  {
+    "additional": "",
+    "additionalPlain": "",
+    "categories": { "commitment": "Contract", "team": "Product" },
+    "createdAt": 1797681600000,
+    "description": "<p>Help us build the &quot;next&quot; dashboard.</p>",
+    "id": "66666666-7777-4888-9999-000000000000",
+    "lists": [],
+    "text": "Product Engineer",
+    "workplaceType": "hybrid",
+    "hostedUrl": "https://jobs.lever.co/samplelabs/66666666-7777-4888-9999-000000000000",
+    "applyUrl": "https://jobs.lever.co/samplelabs/66666666-7777-4888-9999-000000000000/apply"
+  },
+  {
+    "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    "categories": { "location": "Remote" },
+    "createdAt": 1797681600000,
+    "hostedUrl": "https://jobs.lever.co/samplelabs/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+  }
+]
