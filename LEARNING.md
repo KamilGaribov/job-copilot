@@ -88,3 +88,86 @@ Build a small labelled set of real postings with expected JSON. Run both models 
 
 **Q3. What goes into the cost of one LLM call, and what is easy to get wrong?**
 Four token counts at different rates: uncached input, output (thinking included), cache reads and cache writes. Common mistakes: forgetting that thinking is billed as output, ignoring long-context rate cards, pricing by the requested model when a fallback served the call, comparing per-token prices across models with different tokenizers, and not counting failed attempts and retries. I log tokens and computed cost per call with the model that served it, and use the provider's bill as a cross-check.
+
+---
+
+## Milestone 2: CV → structured profile → embeddings
+
+The first real AI pipeline: a PDF goes in, and out come a typed profile and one embedded "fact" per CV bullet. Measured on the fictional test CV (`tests/fixtures/pdf/sample-cv.pdf`): extraction on Claude Haiku 5.5 used 2,037 input and 728 output tokens, cost **$0.00057** and took 4.0 s. Embedding the 7 items used 163 tokens and cost **$0.000003**.
+
+### 1. Structured outputs
+
+**The idea.** Instead of asking the model to "please answer in JSON" and hoping, we send a JSON Schema with the request (`output_config.format`). The API then *constrains decoding*: at each step the model may only produce tokens that keep the output valid against the schema. The response is always parseable JSON with the right fields and types.
+
+**How it works here.**
+
+1. `ProfileSchema` (Zod) is the single source of truth. `zodOutputFormat()` from the SDK converts it to the JSON Schema subset that structured outputs support.
+2. Constraints the API cannot enforce (`max(60)`, string lengths) are moved into the field description as hints. So **we validate again with Zod** after the call. Structured outputs guarantee the *shape*; Zod also guarantees the *rules*.
+3. The `.describe()` texts in the schema are part of the prompt: the model reads them to learn what each field means.
+
+**Why `create()` and not the SDK's `parse()`.** `parse()` parses the JSON for you, but if the output was cut off at `max_tokens` it throws a JSON error and the response (tokens, stop reason) is lost. We call `create()`, then check `stop_reason` *before* reading any content:
+
+| `stop_reason` | Meaning | What we do |
+| --- | --- | --- |
+| `end_turn` | Finished normally | Parse JSON, validate with Zod |
+| `max_tokens` | Output cut off: the JSON is incomplete | `LlmTruncatedError` (raise the limit or shorten input) |
+| `refusal` | A safety classifier declined | `LlmRefusalError` with the category; retrying the same input won't help |
+| anything else | Unexpected for a single structured call | `LlmUnexpectedStopError` |
+
+Every outcome is logged to `llm_calls`, failures included: a refusal still bills input tokens.
+
+**What structured outputs do *not* fix.** A schema-valid answer can still be wrong: an invented skill, a merged bullet, a changed number. That is a *faithfulness* problem, handled by the prompt ("use only facts written in the CV"), by keeping the raw model output (`profile.extracted`) for audits, by a live check (`pnpm test:live` asserts that numbers like "12,000" and "500+" survive exactly), and later by evals (Milestone 7).
+
+**Alternatives.**
+- *"Reply with JSON" in the prompt:* breaks on markdown fences, chatty preambles and trailing commas. Needs repair logic.
+- *Forced tool use* (a fake tool whose input is the JSON): the classic trick before structured outputs. On Claude Opus 5.5, forced `tool_choice` returns a 400, and tools are meant for actions, not output formatting.
+- *Free text + regex:* fragile, untestable.
+
+**Where it lives.** `src/schemas/profile.ts` (`ProfileSchema`), `src/llm/anthropic.ts` (`buildAnthropicParams`), `src/llm/client.ts` (`readStructuredOutput`, `createLlmClient`), `src/llm/errors.ts`, tests in `src/llm/*.test.ts`.
+
+### 2. One wrapper for every LLM call
+
+`createLlmClient()` is the only way app code talks to a model. One call does, in order: resolve the model for the task (`config/models.ts`), make the provider call, check `stop_reason`, validate, compute cost from the model that *served* the call, write one `llm_calls` row, and return typed data or a typed error.
+
+- **Provider-agnostic.** `LlmProvider` has one method, `complete()`. Swapping Anthropic for another provider means one new file; the pipeline code does not change. Tests use a fake provider, so they are free and deterministic.
+- **Retries.** The Anthropic and OpenAI SDKs retry 429, 5xx and connection errors with exponential backoff and honour `retry-after`. We set `maxRetries: 3` in one place instead of writing our own loop. Trade-off: one logical call is one log row, and its latency includes any retries.
+- **Logging never breaks the feature.** If the `llm_calls` insert fails, the answer is still returned and the failure goes to stderr.
+- **No CV text in logs.** Error messages are written by us and contain no input text. A test checks that a "SECRET CV TEXT" marker never reaches the log.
+- **Refusal fallback.** For Opus and Sonnet, requests carry `fallbacks: "default"`: if a classifier declines, the API re-runs the request on a fallback model inside the same call. Haiku 5.5 has no server-side fallback. The served model is logged and priced (the fallback targets are in the price table).
+
+### 3. Embeddings
+
+**The idea.** An embedding model turns a text into a fixed-length vector (here 1,536 numbers). Texts with similar meaning end up close together, even with different words: "built a RAG assistant" lands near "experience with retrieval-augmented generation". Closeness is measured with **cosine similarity**, the cosine of the angle between two vectors: 1 means the same direction, 0 means unrelated. OpenAI's vectors are unit length (we checked: ‖v‖² ≈ 1.000 in the database), so cosine similarity is just the dot product.
+
+**Design choices.**
+- **One vector per CV bullet, not one per CV.** A whole-CV vector averages everything into one blurry point. Per-item vectors let us find the *specific* evidence for a job (Milestone 5 uses the max and mean similarity over items). The same items are what cover letters cite (Milestone 6). Trade-off: short texts give noisier vectors, and there are more rows.
+- **What we embed matters.** The input is `text + "Skills: …"` (`profileItemEmbeddingInput`), so technology names the bullet only implies still count. The role/company context is left out: company names add noise to similarity.
+- **Edits invalidate vectors.** Changing an item's text or skills sets `embedding = null`, and it is re-embedded right away. If OpenAI is down or the key is missing, the profile is still saved and `/profile` offers "Compute missing embeddings".
+- **Vectors belong to one model.** Vectors from different models are not comparable. Switching models means re-embedding everything, and a different dimension also means a migration. That is why the model and dimension live in `config/embeddings.ts`.
+
+**Alternatives.** Voyage AI (Anthropic's recommended embeddings partner); `text-embedding-3-large` (3,072 dims, better quality, 6.5× the price); open-source models run locally (free, private, but you host them); a dedicated vector database (Pinecone, Qdrant) instead of pgvector. With a few thousand rows, pgvector keeps vectors next to the data they describe, with one database and transactional writes.
+
+**Where it lives.** `src/embeddings/` (`EmbeddingProvider`, `createOpenAIEmbeddingProvider`, `createEmbedder` with batching and dimension checks), `src/pipeline/profile.ts` (`embedMissingProfileItems`, `profileItemEmbeddingInput`), the `vector(1536)` columns and HNSW indexes in `src/db/schema.ts`.
+
+### 4. PDF → text, and treating the CV as untrusted input
+
+We extract the text layer locally with `unpdf` (a serverless build of Mozilla's PDF.js, actively maintained, no native dependencies) and send *text* to the model.
+
+- **Alternative: send the PDF itself to Claude.** Claude reads PDFs natively, scans included. But every page is processed as an image plus text, which costs more tokens. We also want the raw text stored (`profile.raw_text`) so we can re-run extraction with a new prompt or model for free. Scanned CVs are rejected with a clear message; native PDF input is the upgrade path if that ever matters.
+- **Untrusted input, even my own CV.** The text is wrapped by `wrapUntrusted("cv", …)`, and any `</cv>` inside the text is neutralized, so the document cannot close the tag and pose as instructions. Today the CV is mine; in Milestone 4 the same helper wraps job postings written by strangers.
+- **Versioned prompt.** `src/prompts/profile-extract.v1.ts` with `PROFILE_EXTRACT_PROMPT_VERSION`, stored on the profile and on every `llm_calls` row.
+
+### 5. A note on the model choice for extraction
+
+With the measured token counts, the same extraction on Opus 5.5 would cost about 2,037 × $4/M + 728 × $20/M ≈ **$0.023**, 40 times the Haiku price. On the fictional CV, Haiku extracted all 7 bullets faithfully: every number was intact, each bullet had the right role, AI skills were kept separate from core skills, and years of experience came out as 6. A CV is uploaded rarely, so cost hardly matters here. The real test of Haiku is job normalization in Milestone 4, which runs on every job.
+
+### Interview questions
+
+**Q1. How do you get reliable structured data out of an LLM?**
+Use the API's structured outputs: send a JSON Schema and let the API constrain decoding, so the response always parses and has the right shape. Define the schema once in Zod and validate again after the call, because some constraints (number ranges, lengths) are only hints to the model. Check `stop_reason` before reading content: a `max_tokens` cut-off or a refusal should be a typed error, not a JSON parse error. Schema-valid does not mean correct, so faithfulness needs prompt rules plus evals.
+
+**Q2. Why embed each CV bullet separately instead of the whole CV?**
+One vector for a whole document averages all its topics. Per-bullet vectors let you match a job to the specific experience that supports it, using the max similarity for strong single evidence and the mean for overall fit. The same granular items are what generated text can cite, which makes grounding checkable. The cost is more vectors and noisier similarity on very short texts, which we reduce by adding the skill names to each item's embedding input.
+
+**Q3. An extraction call fails in production. How do you find out why, and what do you do?**
+Every call is logged with model, prompt version, tokens, latency, `stop_reason` and a content-free error. `max_tokens` means the output limit is too low or the input too long. `refusal` means a safety classifier declined: retrying won't help, so use a fallback model or surface it to the user. A schema validation error means the output broke a rule the schema could only hint at, so tighten the prompt or the schema. 429/5xx/network errors are transient and already retried with backoff by the SDK. If the profile is saved but embeddings failed, the data is kept and only the vectors are recomputed later.

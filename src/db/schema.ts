@@ -86,8 +86,10 @@ export const profile = pgTable(
     id: integer("id").primaryKey().default(1),
     fileName: text("file_name"),
     rawText: text("raw_text").notNull(),
-    /** ProfileSchema output from the extraction call (validated with Zod before insert). */
+    /** Untouched ProfileSchema output from the extraction call: kept for audits and extraction evals. */
     extracted: jsonb("extracted"),
+    /** Editable summary (years, titles, skills). Starts as a copy of the extracted values. */
+    summary: jsonb("summary"),
     extractModel: text("extract_model"),
     extractPromptVersion: text("extract_prompt_version"),
     updatedAt: updatedAt(),
@@ -107,6 +109,8 @@ export const profileItems = pgTable(
       .notNull()
       .references(() => profile.id, { onDelete: "cascade" }),
     text: text("text").notNull(),
+    /** Role and company the item belongs to, e.g. "Senior Engineer at Acme (2022–2024)". */
+    context: text("context"),
     skills: text("skills").array().notNull().default(sql`'{}'::text[]`),
     position: integer("position").notNull().default(0),
     embedding: embedding(),

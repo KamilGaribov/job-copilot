@@ -22,7 +22,15 @@ export interface LlmPricing extends RateCard {
   longContext?: RateCard & { thresholdPromptTokens: number };
 }
 
-export const LLM_PRICING: Record<LlmModelId, LlmPricing> = {
+/**
+ * Models a server-side refusal fallback can hand a request to. We never request them
+ * directly, but a fallback-served call is billed at that model's rates.
+ */
+export const FALLBACK_MODEL_IDS = ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-5"] as const;
+export type FallbackModelId = (typeof FALLBACK_MODEL_IDS)[number];
+export type PricedModelId = LlmModelId | FallbackModelId;
+
+export const LLM_PRICING: Record<PricedModelId, LlmPricing> = {
   "claude-opus-5-5": {
     inputPerMTok: 4,
     outputPerMTok: 20,
@@ -48,7 +56,15 @@ export const LLM_PRICING: Record<LlmModelId, LlmPricing> = {
       cacheWritePerMTok: 0.625,
     },
   },
+  // Fallback targets (see FALLBACK_MODEL_IDS).
+  "claude-opus-5": { inputPerMTok: 5, outputPerMTok: 25, cacheReadPerMTok: 0.5, cacheWritePerMTok: 6.25 },
+  "claude-opus-4-8": { inputPerMTok: 5, outputPerMTok: 25, cacheReadPerMTok: 0.5, cacheWritePerMTok: 6.25 },
+  "claude-sonnet-5": { inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.2, cacheWritePerMTok: 2.5 },
 };
+
+export function isPricedModelId(value: string): value is PricedModelId {
+  return Object.hasOwn(LLM_PRICING, value);
+}
 
 export const EMBEDDING_PRICING: Record<EmbeddingModelId, { inputPerMTok: number }> = {
   "text-embedding-3-small": { inputPerMTok: 0.02 },
@@ -65,7 +81,7 @@ export interface LlmUsage {
 
 const PER_TOKEN = 1 / 1_000_000;
 
-export function estimateLlmCostUsd(model: LlmModelId, usage: LlmUsage): number {
+export function estimateLlmCostUsd(model: PricedModelId, usage: LlmUsage): number {
   const pricing = LLM_PRICING[model];
   const cacheRead = usage.cacheReadTokens ?? 0;
   const cacheWrite = usage.cacheWriteTokens ?? 0;

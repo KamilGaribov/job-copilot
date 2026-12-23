@@ -1,7 +1,10 @@
 import Link from "next/link";
 
 // Routes are added here as each milestone ships its page.
-const NAV_ITEMS = [{ href: "/", label: "Dashboard" }] as const;
+const NAV_ITEMS = [
+  { href: "/", label: "Dashboard" },
+  { href: "/profile", label: "Profile" },
+] as const;
 
 export function AppNav() {
   return (
