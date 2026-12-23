@@ -13,8 +13,10 @@ import {
 } from "@/db/queries/scoring";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import type { LlmClient } from "@/llm/client";
-import { buildCandidateProfileContent, type ScoreProfileInput } from "@/prompts/job-score.v1";
+import { buildCandidateProfileContent, JOB_SCORE_SYSTEM, type ScoreProfileInput } from "@/prompts/job-score.v1";
+import type { PricedModelId } from "@config/pricing";
 import type { HoursFit, NormalizedJob } from "@/schemas/job";
+import { checkRunBudget, createSpendGuard, estimateScoreCallUsd, type BudgetBlock } from "./budget";
 import { checkRegion } from "./filters";
 import { computeScore, DIMENSIONS, judgeJob, type ScoreFacts, type ScoreLevels, type ScoreReason, type Verdict } from "./score";
 
@@ -132,7 +134,11 @@ export interface ScoreRunOptions {
   jobIds?: readonly number[];
   runTag?: string;
   modelOverride?: string;
-  onPlan?: (plan: { eligible: number; chosen: ScoreCandidate[] }) => void;
+  /** The model the run will use, for the cost estimate. Without it there is no estimate and no guard. */
+  pricedAs?: PricedModelId;
+  /** Spend guard (config/budget.ts): no run above this estimate, and no call past it while running. */
+  maxCostUsd?: number;
+  onPlan?: (plan: { eligible: number; chosen: ScoreCandidate[]; estimateUsd: number | null; blocked: BudgetBlock | null }) => void;
   onJob?: (job: ScoredJob) => void;
   onError?: (candidate: ScoreCandidate, error: unknown) => void;
 }
@@ -144,6 +150,11 @@ export interface ScoreRunSummary {
   failed: number;
   costUsd: number;
   verdicts: Record<Verdict, number>;
+  estimateUsd: number | null;
+  /** Set when the run did not start: its estimate is above maxCostUsd. */
+  blocked: BudgetBlock | null;
+  /** Jobs not started because the money spent reached maxCostUsd. */
+  skippedByBudget: number;
 }
 
 export async function scoreJobs(deps: { db: Db; llm: LlmClient }, options: ScoreRunOptions = {}): Promise<ScoreRunSummary> {
@@ -154,6 +165,13 @@ export async function scoreJobs(deps: { db: Db; llm: LlmClient }, options: Score
     jobIds: options.jobIds,
   });
   const chosen = candidates.slice(0, options.limit ?? PREFILTER.topN);
+  const prefixChars = JOB_SCORE_SYSTEM.length + context.profileContent.length;
+  const { pricedAs } = options;
+  const estimates = chosen.map((candidate, index) =>
+    pricedAs ? estimateScoreCallUsd(pricedAs, { prefixChars, descriptionChars: candidate.descriptionChars, cachedPrefix: index > 0 }) : 0,
+  );
+  const estimateUsd = pricedAs ? estimates.reduce((sum, value) => sum + value, 0) : null;
+  const blocked = estimateUsd === null ? null : checkRunBudget(estimateUsd, options.maxCostUsd);
   const summary: ScoreRunSummary = {
     eligible: candidates.length,
     chosen,
@@ -161,18 +179,30 @@ export async function scoreJobs(deps: { db: Db; llm: LlmClient }, options: Score
     failed: 0,
     costUsd: 0,
     verdicts: { strong: 0, possible: 0, weak: 0 },
+    estimateUsd,
+    blocked,
+    skippedByBudget: 0,
   };
-  options.onPlan?.({ eligible: candidates.length, chosen });
-  if (options.dryRun || chosen.length === 0) return summary;
+  options.onPlan?.({ eligible: candidates.length, chosen, estimateUsd, blocked });
+  if (options.dryRun || blocked || chosen.length === 0) return summary;
 
-  const run = async (candidate: ScoreCandidate) => {
+  const guard = createSpendGuard(pricedAs ? options.maxCostUsd : undefined);
+  const run = async (candidate: ScoreCandidate, index: number) => {
+    const estimate = estimates[index] ?? 0;
+    if (!guard.tryStart(estimate)) {
+      summary.skippedByBudget += 1;
+      return;
+    }
     try {
       const job = await scoreAndSave(candidate.id, deps, context, { runTag: options.runTag, modelOverride: options.modelOverride });
+      guard.finish(estimate, job.costUsd);
       summary.scored += 1;
       summary.costUsd += job.costUsd;
       summary.verdicts[job.verdict] += 1;
       options.onJob?.(job);
     } catch (error) {
+      // A failed call may still have cost something; count it at its estimate.
+      guard.finish(estimate, estimate);
       // One failure must not stop the run; the job stays unscored and is picked again next time.
       summary.failed += 1;
       options.onError?.(candidate, error);
@@ -182,8 +212,8 @@ export async function scoreJobs(deps: { db: Db; llm: LlmClient }, options: Score
   // The first call writes the shared prefix (system prompt + profile) to the prompt cache;
   // starting the rest after it lets them all read it instead of each writing its own copy.
   const [first, ...rest] = chosen;
-  if (first) await run(first);
-  await mapWithConcurrency(rest, options.concurrency ?? 3, run);
+  if (first) await run(first, 0);
+  await mapWithConcurrency(rest, options.concurrency ?? 3, (candidate, index) => run(candidate, index + 1));
   return summary;
 }
 

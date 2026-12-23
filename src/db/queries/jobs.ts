@@ -22,6 +22,8 @@ export interface ProcessCandidate {
   jobId: number | null;
   normalizedAt: Date | null;
   normalizePromptVersion: string | null;
+  /** Description plus source fields, in characters: for the cost estimate. */
+  postingChars: number;
 }
 
 /**
@@ -42,6 +44,7 @@ export async function loadProcessCandidates(db: Db, maxAgeDays: number): Promise
       jobId: jobs.id,
       normalizedAt: jobs.normalizedAt,
       normalizePromptVersion: jobs.normalizePromptVersion,
+      postingChars: sql<number>`length(${jobsRaw.description}) + length(${jobsRaw.sourceFields}::text)`.mapWith(Number),
     })
     .from(jobsRaw)
     .leftJoin(jobs, eq(jobs.rawId, jobsRaw.id))

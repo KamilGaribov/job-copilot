@@ -18,6 +18,7 @@ const candidate = (rawId: number, overrides: Partial<ProcessCandidate> = {}): Pr
   jobId: null,
   normalizedAt: null,
   normalizePromptVersion: null,
+  postingChars: 3_000,
   ...overrides,
 });
 

@@ -7,18 +7,18 @@
  *   pnpm score --rescore         also re-score jobs that already have a score (after a CV or prompt change)
  *   pnpm score --recompute       re-add stored scores with the current config/scoring.ts, no LLM call
  *   pnpm score --model claude-sonnet-5-5   use another model for this run (for comparisons)
+ *   pnpm score --max-cost 5      allow a run estimated above the $1 spend guard (config/budget.ts)
  *
  * Run `pnpm process` first: it embeds new jobs and refreshes the similarity ranking.
  */
 import { parseArgs } from "node:util";
+import { RUN_BUDGET_USD } from "@config/budget";
 import { resolveTaskModel } from "@config/models";
-import { estimateLlmCostUsd } from "@config/pricing";
 import { PREFILTER } from "@config/scoring";
 import { closeDb, getDb } from "@/db/client";
 import { getEnv } from "@/env";
 import { describeError, getLlm } from "@/llm";
-import { JOB_SCORE_SYSTEM } from "@/prompts/job-score.v1";
-import { loadScoringContext, recomputeScores, scoreJobs } from "@/pipeline/score-run";
+import { recomputeScores, scoreJobs } from "@/pipeline/score-run";
 
 const { values } = parseArgs({
   options: {
@@ -29,6 +29,7 @@ const { values } = parseArgs({
     recompute: { type: "boolean", default: false },
     job: { type: "string", multiple: true },
     model: { type: "string" },
+    "max-cost": { type: "string" },
   },
 });
 
@@ -45,15 +46,22 @@ function wholeNumber(value: string | undefined, name: string): number | undefine
 const usd = (value: number) => `$${value.toFixed(value < 1 ? 4 : 2)}`;
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
-/*
- * Rough per-job estimate for --dry-run. The shared prefix (system prompt, output schema,
- * profile) is read from the prompt cache after the first call; the job part is new input;
- * output is the JSON plus adaptive thinking at medium effort. Calibrate OUTPUT_TOKENS
- * from llm_calls after real runs.
- */
-const SCHEMA_TOKENS = 1_500;
-const JOB_TOKENS = 3_500;
-const OUTPUT_TOKENS = 2_500;
+function maxCost(value: string | undefined): number {
+  if (value === undefined) return RUN_BUDGET_USD;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    console.error("--max-cost must be a positive number of US dollars, e.g. --max-cost 5");
+    process.exit(1);
+  }
+  return parsed;
+}
+
+function budgetMessage(block: { estimateUsd: number; limitUsd: number }): string {
+  return (
+    `Stopped before any LLM call: this run is estimated at ${usd(block.estimateUsd)}, above the ${usd(block.limitUsd)} limit per run. ` +
+    `Use --limit to score fewer jobs, or allow it with --max-cost ${Math.ceil(block.estimateUsd)}.`
+  );
+}
 
 const started = Date.now();
 const db = getDb();
@@ -69,6 +77,7 @@ try {
   } else {
     const jobIds = values.job?.map((id) => wholeNumber(id, "job") as number);
     const model = resolveTaskModel("job_score", getEnv(), values.model).model;
+    const limitUsd = maxCost(values["max-cost"]);
     let done = 0;
     let total = 0;
 
@@ -81,11 +90,15 @@ try {
         rescore: values.rescore || jobIds !== undefined,
         jobIds,
         modelOverride: values.model,
+        pricedAs: model,
+        maxCostUsd: limitUsd,
         runTag: `score:${new Date().toISOString()}`,
-        onPlan: ({ eligible, chosen }) => {
+        onPlan: ({ eligible, chosen, estimateUsd }) => {
           total = chosen.length;
           console.log(`Jobs waiting for a score (passed filters, ranked): ${eligible}`);
-          console.log(`This run: ${chosen.length} on ${model}, best prefilter rank first.\n`);
+          console.log(
+            `This run: ${chosen.length} on ${model}, best prefilter rank first, estimated ${usd(estimateUsd ?? 0)} (limit ${usd(limitUsd)}).\n`,
+          );
           if (values["dry-run"]) {
             for (const job of chosen) {
               console.log(
@@ -110,21 +123,17 @@ try {
     );
 
     if (values["dry-run"]) {
-      const context = await loadScoringContext(db);
-      const prefix = Math.ceil((JOB_SCORE_SYSTEM.length + context.profileContent.length) / 4) + SCHEMA_TOKENS;
-      const perJob = (cached: boolean) =>
-        estimateLlmCostUsd(model, {
-          inputTokens: JOB_TOKENS,
-          outputTokens: OUTPUT_TOKENS,
-          ...(cached ? { cacheReadTokens: prefix } : { cacheWriteTokens: prefix }),
-        });
-      const cost = summary.chosen.length > 0 ? perJob(false) + (summary.chosen.length - 1) * perJob(true) : 0;
-      console.log(`\nEstimated cost: about ${usd(cost)} (${usd(perJob(true))} per job). Dry run: nothing was called or written.`);
+      console.log(`\nEstimated cost: about ${usd(summary.estimateUsd ?? 0)}. Dry run: nothing was called or written.`);
+      if (summary.blocked) console.log(budgetMessage(summary.blocked));
+    } else if (summary.blocked) {
+      console.log(budgetMessage(summary.blocked));
+      process.exitCode = 1;
     } else {
       const { strong, possible, weak } = summary.verdicts;
       console.log(
         `\nScored ${summary.scored} with ${model} for ${usd(summary.costUsd)}: ${strong} strong, ${possible} possible, ${weak} weak` +
           (summary.failed ? `; ${summary.failed} FAILED (picked again next run)` : "") +
+          (summary.skippedByBudget ? `; ${summary.skippedByBudget} not started (spend limit ${usd(limitUsd)} reached)` : "") +
           (summary.eligible > summary.chosen.length ? `. ${summary.eligible - summary.chosen.length} more wait for the next run.` : "."),
       );
       if (summary.failed > 0 && summary.scored === 0) process.exitCode = 1;

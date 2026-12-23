@@ -63,14 +63,16 @@ pnpm score                  # score the 40 best-ranked jobs with Opus (~$0.80), 
 | `pnpm typecheck` / `lint` | `tsc --noEmit` / ESLint |
 | `pnpm db:up` / `db:down` | Start / stop the database container |
 | `pnpm db:generate` / `db:migrate` / `db:studio` | Drizzle migrations and browser |
-| `pnpm process` | Raw postings → pre-screen (code) → normalize (LLM, only new or changed postings) → hard filters (code) → embed passed jobs and refresh their similarity to the CV. Flags: `--dry-run` (funnel and estimated cost, no calls), `--limit 20`, `--filters-only` (re-run filters after editing `config/filters.ts`), `--renormalize` (redo jobs from an older prompt version), `--concurrency 4` |
-| `pnpm score` | Score the top 40 unscored jobs by prefilter rank (LLM judgment + points added in code). Flags: `--dry-run` (the list and estimated cost), `--limit 10`, `--job 123` (one job, repeatable), `--rescore` (after a CV or prompt change), `--recompute` (re-add stored scores after editing `config/scoring.ts`, free), `--model claude-sonnet-5-5`, `--concurrency 3` |
+| `pnpm process` | Raw postings → pre-screen (code) → normalize (LLM, only new or changed postings) → hard filters (code) → embed passed jobs and refresh their similarity to the CV. Flags: `--dry-run` (funnel and estimated cost, no calls), `--limit 20`, `--filters-only` (re-run filters after editing `config/filters.ts`), `--renormalize` (redo jobs from an older prompt version), `--concurrency 4`, `--max-cost 2` (allow a run above the $1 limit) |
+| `pnpm score` | Score the top 40 unscored jobs by prefilter rank (LLM judgment + points added in code). Flags: `--dry-run` (the list and estimated cost), `--limit 10`, `--job 123` (one job, repeatable), `--rescore` (after a CV or prompt change), `--recompute` (re-add stored scores after editing `config/scoring.ts`, free), `--model claude-sonnet-5-5`, `--concurrency 3`, `--max-cost 2` (allow a run above the $1 limit) |
 | `pnpm eval:*` | _(coming in Milestone 7)_ |
+
+**Spend limit.** `pnpm process` and `pnpm score` estimate their cost before the first LLM call and stop if the estimate is above `RUN_BUDGET_USD` in `config/budget.ts` ($1 per run). During a run they stop starting new calls once spent plus in-flight estimates would pass the limit. `--max-cost N` raises the limit for one run. This guards against mistakes in one run; a monthly spend limit in the Anthropic and OpenAI consoles is the hard cap.
 
 ## Project structure
 
 ```
-config/        model routing, prices, embeddings, job sources and company boards, filter rules, scoring rubric
+config/        model routing, prices, spend limit, embeddings, job sources and company boards, filter rules, scoring rubric
 drizzle/       SQL migrations (0000 enables pgvector)
 evals/         eval datasets and results (coming)
 scripts/       CLI entry points (profile:import, ingest, process, score; evals coming)

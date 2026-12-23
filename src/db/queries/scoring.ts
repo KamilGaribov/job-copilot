@@ -95,6 +95,8 @@ export interface ScoreCandidate {
   similarityMax: number;
   rank: number;
   scoredAt: Date | null;
+  /** For the cost estimate. */
+  descriptionChars: number;
 }
 
 /**
@@ -116,6 +118,7 @@ export async function loadScoreCandidates(
       similarityMax: sql<number>`${jobs.similarityMax}`.mapWith(Number),
       rank: prefilterRank.mapWith(Number),
       scoredAt: jobs.scoredAt,
+      descriptionChars: sql<number>`length(${jobs.description})`.mapWith(Number),
     })
     .from(jobs)
     .where(and(...conditions))

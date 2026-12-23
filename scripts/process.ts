@@ -7,16 +7,16 @@
  *   pnpm process --filters-only    re-run the hard filters on stored jobs (after editing config/filters.ts)
  *   pnpm process --renormalize     also redo jobs normalized with an older prompt version
  *   pnpm process --concurrency 2   LLM calls in flight (default 4)
+ *   pnpm process --max-cost 3      allow a run estimated above the $1 spend guard (config/budget.ts)
  */
 import { parseArgs } from "node:util";
+import { RUN_BUDGET_USD } from "@config/budget";
 import { resolveTaskModel } from "@config/models";
-import { estimateLlmCostUsd } from "@config/pricing";
 import { SOURCE_LABELS } from "@config/sources";
 import { closeDb, getDb } from "@/db/client";
 import { getEnv } from "@/env";
 import { getEmbedder } from "@/embeddings";
 import { describeError, getLlm } from "@/llm";
-import { JOB_NORMALIZE_SYSTEM } from "@/prompts/job-normalize.v1";
 import { processJobs, refilterJobs, type ProcessedJob } from "@/pipeline/process";
 import { recomputeScores } from "@/pipeline/score-run";
 
@@ -27,6 +27,7 @@ const { values } = parseArgs({
     "dry-run": { type: "boolean", default: false },
     "filters-only": { type: "boolean", default: false },
     renormalize: { type: "boolean", default: false },
+    "max-cost": { type: "string" },
   },
 });
 
@@ -43,22 +44,20 @@ function positiveInt(value: string | undefined, name: string): number | undefine
 const number = (value: number) => value.toLocaleString("en-US");
 const usd = (value: number) => `$${value.toFixed(value < 1 ? 4 : 2)}`;
 
-/*
- * Rough token estimate for --dry-run: about 4 characters per token for English, plus the
- * system prompt and the JSON schema sent with every call, plus the JSON answer. Calibrated
- * on the first real calls (2026-12-23: 5,825 input and 582 output tokens on average, of
- * which about 5,000 input tokens are the same in every call). The real numbers land in
- * llm_calls; this only answers "is this run cents or dollars?".
- */
-const SCHEMA_TOKENS = 4_000;
-const OUTPUT_TOKENS = 600;
-function estimateCost(chars: number[]): number {
-  const model = resolveTaskModel("job_normalize", getEnv()).model;
-  const overhead = Math.ceil(JOB_NORMALIZE_SYSTEM.length / 4) + SCHEMA_TOKENS;
-  return chars.reduce(
-    (sum, length) =>
-      sum + estimateLlmCostUsd(model, { inputTokens: overhead + Math.ceil(length / 4), outputTokens: OUTPUT_TOKENS }),
-    0,
+function maxCost(value: string | undefined): number {
+  if (value === undefined) return RUN_BUDGET_USD;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    console.error("--max-cost must be a positive number of US dollars, e.g. --max-cost 3");
+    process.exit(1);
+  }
+  return parsed;
+}
+
+function budgetMessage(block: { estimateUsd: number; limitUsd: number }): string {
+  return (
+    `Stopped before any LLM call: this run is estimated at ${usd(block.estimateUsd)}, above the ${usd(block.limitUsd)} limit per run. ` +
+    `Use --limit to do less, or allow it with --max-cost ${Math.ceil(block.estimateUsd)}.`
   );
 }
 
@@ -76,6 +75,7 @@ try {
     const limit = positiveInt(values.limit, "limit");
     const concurrency = positiveInt(values.concurrency, "concurrency") ?? 4;
     const model = resolveTaskModel("job_normalize", getEnv()).model;
+    const limitUsd = maxCost(values["max-cost"]);
     let done = 0;
     let total = 0;
 
@@ -88,7 +88,9 @@ try {
         renormalize: values.renormalize,
         runTag: `process:${now.toISOString()}`,
         now,
-        onPlan: (plan, selected) => {
+        pricedAs: model,
+        maxCostUsd: limitUsd,
+        onPlan: (plan, selected, estimateUsd) => {
           total = selected;
           const screened = Object.entries(plan.screenedOut)
             .map(([reason, count]) => `${reason} ${number(count)}`)
@@ -98,7 +100,9 @@ try {
           console.log(`Listed on another board too (kept one copy): ${number(plan.crossBoard)}`);
           console.log(`Already normalized and unchanged: ${number(plan.upToDate)}`);
           console.log(
-            `To normalize: ${number(plan.toNormalize)}${limit !== undefined ? ` (limit ${limit}: ${number(selected)})` : ""}\n`,
+            `To normalize: ${number(plan.toNormalize)}${limit !== undefined ? ` (limit ${limit}: ${number(selected)})` : ""}` +
+              (estimateUsd !== null && selected > 0 ? `, estimated ${usd(estimateUsd)} on ${model} (limit ${usd(limitUsd)})` : "") +
+              "\n",
           );
         },
         onJob: (job: ProcessedJob) => {
@@ -120,12 +124,16 @@ try {
       console.log(
         `  by source: ${[...bySource].map(([source, count]) => `${SOURCE_LABELS[source as keyof typeof SOURCE_LABELS]} ${count}`).join(", ")}`,
       );
-      const cost = estimateCost(summary.selected.map((raw) => raw.description.length + JSON.stringify(raw.sourceFields).length));
-      console.log(`Estimated cost on ${model}: about ${usd(cost)} (dry run: nothing was called or written).`);
+      console.log(`Estimated cost on ${model}: about ${usd(summary.estimateUsd ?? 0)} (dry run: nothing was called or written).`);
+      if (summary.blocked) console.log(budgetMessage(summary.blocked));
+    } else if (summary.blocked) {
+      console.log(budgetMessage(summary.blocked));
+      process.exitCode = 1;
     } else {
       console.log(
         `\nNormalized ${number(summary.normalized)} with ${model} for ${usd(summary.costUsd)}` +
           (summary.failed ? `, ${number(summary.failed)} FAILED (retried next run)` : "") +
+          (summary.skippedByBudget ? `, ${number(summary.skippedByBudget)} left for the next run (spend limit ${usd(limitUsd)} reached)` : "") +
           `. Passed the hard filters: ${number(summary.passed)}, filtered out: ${number(summary.filteredOut)}.`,
       );
       if (summary.refilter) {

@@ -1,4 +1,5 @@
 import { MAX_POSTING_AGE_DAYS } from "@config/filters";
+import type { PricedModelId } from "@config/pricing";
 import type { Db } from "@/db/client";
 import {
   linkLlmCall,
@@ -15,6 +16,7 @@ import type { Embedder } from "@/embeddings/client";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import type { LlmClient } from "@/llm/client";
 import { JOB_NORMALIZE_PROMPT_VERSION } from "@/prompts/job-normalize.v1";
+import { checkRunBudget, createSpendGuard, estimateNormalizeCallUsd, type BudgetBlock } from "./budget";
 import { evaluateHardFilters, type FilterResult } from "./filters";
 import { normalizeJob } from "./normalize";
 import { embedAndRank } from "./prefilter";
@@ -152,8 +154,12 @@ export interface ProcessOptions {
   renormalize?: boolean;
   runTag?: string;
   now?: Date;
+  /** The normalization model, for the cost estimate. Without it there is no estimate and no guard. */
+  pricedAs?: PricedModelId;
+  /** Spend guard (config/budget.ts): no run above this estimate, and no call past it while running. */
+  maxCostUsd?: number;
   /** Called once after planning, before any LLM call. */
-  onPlan?: (plan: ProcessSummary["plan"], selected: number) => void;
+  onPlan?: (plan: ProcessSummary["plan"], selected: number, estimateUsd: number | null, blocked: BudgetBlock | null) => void;
   onJob?: (job: ProcessedJob) => void;
   onError?: (rawId: number, error: unknown) => void;
 }
@@ -166,6 +172,11 @@ export interface ProcessSummary {
   passed: number;
   filteredOut: number;
   costUsd: number;
+  estimateUsd: number | null;
+  /** Set when normalization did not start: its estimate is above maxCostUsd. */
+  blocked: BudgetBlock | null;
+  /** Postings not started because the money spent reached maxCostUsd (picked up next run). */
+  skippedByBudget: number;
   refilter: { checked: number; changed: number } | null;
   /** Embedding and similarity step; an error string when it could not run (e.g. no OpenAI key). */
   prefilter: { embedded: number; ranked: number } | { error: string } | null;
@@ -188,6 +199,10 @@ export async function processJobs(deps: ProcessDeps, options: ProcessOptions = {
   const candidates = await loadProcessCandidates(deps.db, MAX_POSTING_AGE_DAYS + 1);
   const plan = planProcess(candidates, now, options);
   const chosen = options.limit !== undefined ? plan.toNormalize.slice(0, options.limit) : plan.toNormalize;
+  const { pricedAs } = options;
+  const estimates = new Map(chosen.map((c) => [c.rawId, pricedAs ? estimateNormalizeCallUsd(pricedAs, c.postingChars) : 0]));
+  const estimateUsd = pricedAs ? [...estimates.values()].reduce((sum, value) => sum + value, 0) : null;
+  const blocked = estimateUsd === null ? null : checkRunBudget(estimateUsd, options.maxCostUsd);
 
   const summary: ProcessSummary = {
     plan: { ...plan, toNormalize: plan.toNormalize.length },
@@ -197,12 +212,17 @@ export async function processJobs(deps: ProcessDeps, options: ProcessOptions = {
     passed: 0,
     filteredOut: 0,
     costUsd: 0,
+    estimateUsd,
+    blocked,
+    skippedByBudget: 0,
     refilter: null,
     prefilter: null,
     recompute: null,
   };
-  options.onPlan?.(summary.plan, chosen.length);
+  options.onPlan?.(summary.plan, chosen.length, estimateUsd, blocked);
+  if (blocked && !options.dryRun) return summary;
 
+  const guard = createSpendGuard(pricedAs ? options.maxCostUsd : undefined);
   for (let i = 0; i < chosen.length; i += LOAD_BATCH) {
     const raws = await loadRawForNormalize(
       deps.db,
@@ -211,14 +231,21 @@ export async function processJobs(deps: ProcessDeps, options: ProcessOptions = {
     summary.selected.push(...raws);
     if (options.dryRun) continue;
     await mapWithConcurrency(raws, options.concurrency ?? 4, async (raw) => {
+      const estimate = estimates.get(raw.rawId) ?? 0;
+      if (!guard.tryStart(estimate)) {
+        summary.skippedByBudget += 1;
+        return;
+      }
       try {
         const job = await normalizeAndSave(raw, deps, { now, runTag: options.runTag });
+        guard.finish(estimate, job.costUsd);
         summary.normalized += 1;
         summary.costUsd += job.costUsd;
         if (job.filter.passed) summary.passed += 1;
         else summary.filteredOut += 1;
         options.onJob?.(job);
       } catch (error) {
+        guard.finish(estimate, estimate);
         // One bad posting must not stop the batch. Its llm_calls row holds the error,
         // and it is retried on the next run because it still has no job row.
         summary.failed += 1;
