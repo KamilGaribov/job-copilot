@@ -1,7 +1,7 @@
 import { asc, eq, isNull, max, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { profile, profileItems } from "@/db/schema";
-import { ProfileSummarySchema, type Profile, type ProfileSummary } from "@/schemas/profile";
+import { ProfileSchema, ProfileSummarySchema, type Profile, type ProfileSummary } from "@/schemas/profile";
 
 /** The app has exactly one profile row (see the profile_singleton check). */
 export const PROFILE_ID = 1;
@@ -86,6 +86,13 @@ export async function replaceProfile(
       await tx.insert(profileItems).values(items.map((item) => ({ ...item, profileId: PROFILE_ID })));
     }
   });
+}
+
+/** The untouched extraction output, used to reset the editable summary. */
+export async function getExtractedProfile(db: Db): Promise<Profile | null> {
+  const [row] = await db.select({ extracted: profile.extracted }).from(profile).where(eq(profile.id, PROFILE_ID));
+  const parsed = ProfileSchema.safeParse(row?.extracted);
+  return parsed.success ? parsed.data : null;
 }
 
 export async function updateProfileSummary(db: Db, summary: ProfileSummary): Promise<boolean> {

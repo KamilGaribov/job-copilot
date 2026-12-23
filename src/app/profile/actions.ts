@@ -7,6 +7,7 @@ import { getDb } from "@/db/client";
 import {
   addProfileItem,
   deleteProfileItem,
+  getExtractedProfile,
   updateProfileItem,
   updateProfileSummary,
 } from "@/db/queries/profile";
@@ -17,6 +18,7 @@ import {
   embedMissingProfileItems,
   importCv,
   parseSkillList,
+  summaryFromProfile,
   type ProfileDeps,
 } from "@/pipeline/profile";
 import { ProfileSummarySchema } from "@/schemas/profile";
@@ -100,6 +102,14 @@ export async function saveSummaryAction(_prev: ActionState, formData: FormData):
   if (!(await updateProfileSummary(getDb(), summary.data))) return fail("Upload a CV first.");
   refresh();
   return ok("Summary saved.");
+}
+
+export async function resetSummaryAction(): Promise<ActionState> {
+  const extracted = await getExtractedProfile(getDb());
+  if (!extracted) return fail("Upload a CV first.");
+  await updateProfileSummary(getDb(), summaryFromProfile(extracted));
+  refresh();
+  return ok("Summary reset to the values extracted from the CV.");
 }
 
 const ItemFields = z.object({

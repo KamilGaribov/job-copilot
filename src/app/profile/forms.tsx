@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import {
   addItemAction,
   deleteItemAction,
   embedMissingAction,
+  resetSummaryAction,
   saveItemAction,
   saveSummaryAction,
   uploadCvAction,
@@ -53,34 +54,57 @@ export function CvUploadForm({ hasProfile }: { hasProfile: boolean }) {
 
 const joinList = (values: string[]) => values.join(", ");
 
+const RESET = "reset";
+
 export function SummaryForm({ summary }: { summary: ProfileSummary | null }) {
-  const [state, formAction, pending] = useActionState(saveSummaryAction, IDLE);
+  const [state, dispatch, pending] = useActionState(
+    (prev: ActionState, payload: FormData | typeof RESET) =>
+      payload === RESET ? resetSummaryAction() : saveSummaryAction(prev, payload),
+    IDLE,
+  );
+
+  const reset = () => {
+    if (!window.confirm("Replace the summary with the values extracted from the CV?")) return;
+    startTransition(() => dispatch(RESET));
+  };
+
   return (
-    <form action={formAction} className="grid gap-4 md:grid-cols-2">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="yearsExperience">Years of experience</Label>
-        <Input
-          id="yearsExperience"
-          name="yearsExperience"
-          inputMode="decimal"
-          defaultValue={summary?.yearsExperience ?? ""}
-        />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="titles">Titles (comma separated)</Label>
-        <Input id="titles" name="titles" defaultValue={joinList(summary?.titles ?? [])} />
-      </div>
-      <div className="flex flex-col gap-2 md:col-span-2">
-        <Label htmlFor="coreSkills">Core skills</Label>
-        <Textarea id="coreSkills" name="coreSkills" rows={2} defaultValue={joinList(summary?.coreSkills ?? [])} />
-      </div>
-      <div className="flex flex-col gap-2 md:col-span-2">
-        <Label htmlFor="aiSkills">AI skills</Label>
-        <Textarea id="aiSkills" name="aiSkills" rows={2} defaultValue={joinList(summary?.aiSkills ?? [])} />
+    <form action={dispatch} className="grid gap-4 md:grid-cols-2">
+      {/*
+        The fields are uncontrolled, so a new defaultValue alone does not
+        change what is on screen. Keying them on the saved summary remounts
+        them whenever it changes (CV replaced, reset, saved), while the form
+        itself, and with it the action message, stays mounted.
+      */}
+      <div key={JSON.stringify(summary)} className="contents">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="yearsExperience">Years of experience</Label>
+          <Input
+            id="yearsExperience"
+            name="yearsExperience"
+            inputMode="decimal"
+            defaultValue={summary?.yearsExperience ?? ""}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="titles">Titles (comma separated)</Label>
+          <Input id="titles" name="titles" defaultValue={joinList(summary?.titles ?? [])} />
+        </div>
+        <div className="flex flex-col gap-2 md:col-span-2">
+          <Label htmlFor="coreSkills">Core skills</Label>
+          <Textarea id="coreSkills" name="coreSkills" rows={4} defaultValue={joinList(summary?.coreSkills ?? [])} />
+        </div>
+        <div className="flex flex-col gap-2 md:col-span-2">
+          <Label htmlFor="aiSkills">AI skills</Label>
+          <Textarea id="aiSkills" name="aiSkills" rows={2} defaultValue={joinList(summary?.aiSkills ?? [])} />
+        </div>
       </div>
       <div className="flex items-center gap-3 md:col-span-2">
         <Button type="submit" variant="secondary" disabled={pending}>
           {pending ? "Saving…" : "Save summary"}
+        </Button>
+        <Button type="button" variant="ghost" onClick={reset} disabled={pending || !summary}>
+          Reset to CV values
         </Button>
         <ActionMessage state={state} />
       </div>

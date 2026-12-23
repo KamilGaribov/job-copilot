@@ -13,7 +13,7 @@ import {
   PROFILE_EXTRACT_PROMPT_VERSION,
   PROFILE_EXTRACT_SYSTEM,
 } from "@/prompts/profile-extract.v1";
-import { ProfileSchema, type Achievement } from "@/schemas/profile";
+import { ProfileSchema, type Achievement, type Profile, type ProfileSummary } from "@/schemas/profile";
 
 export interface ProfileDeps {
   db: Db;
@@ -40,9 +40,29 @@ export function uniqueStrings(values: string[]): string[] {
   return result;
 }
 
-/** Parse a comma- or newline-separated skill list typed into a form. */
+/**
+ * Parse a comma- or newline-separated skill list typed into a form. Commas inside
+ * parentheses do not split, so "SSO (SAML, OIDC)" survives the round trip through
+ * the form, which shows lists joined with ", ".
+ */
 export function parseSkillList(input: string): string[] {
-  return uniqueStrings(input.split(/[,\n]/));
+  const parts: string[] = [];
+  let current = "";
+  let depth = 0;
+  for (const char of input) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth = Math.max(0, depth - 1);
+    if (char === "\n" || (char === "," && depth === 0)) {
+      parts.push(current);
+      current = "";
+      // A newline always ends an entry, even after an unclosed "(".
+      if (char === "\n") depth = 0;
+      continue;
+    }
+    current += char;
+  }
+  parts.push(current);
+  return uniqueStrings(parts);
 }
 
 /** LLM achievements → profile_items rows. Empty and duplicate items are dropped. */
@@ -62,6 +82,16 @@ export function toProfileItemRows(achievements: Achievement[]): NewProfileItem[]
     });
   }
   return rows;
+}
+
+/** The editable summary as it starts after an upload (or a reset): the extracted values, de-duplicated. */
+export function summaryFromProfile(extracted: Profile): ProfileSummary {
+  return {
+    yearsExperience: extracted.yearsExperience,
+    titles: uniqueStrings(extracted.titles),
+    coreSkills: uniqueStrings(extracted.coreSkills),
+    aiSkills: uniqueStrings(extracted.aiSkills),
+  };
 }
 
 /**
@@ -116,8 +146,7 @@ export async function importCv(
   });
 
   const extracted = result.data;
-  const { achievements, ...summaryFields } = extracted;
-  const items = toProfileItemRows(achievements);
+  const items = toProfileItemRows(extracted.achievements);
 
   await replaceProfile(
     deps.db,
@@ -125,12 +154,7 @@ export async function importCv(
       fileName: input.fileName,
       rawText: text,
       extracted,
-      summary: {
-        ...summaryFields,
-        titles: uniqueStrings(summaryFields.titles),
-        coreSkills: uniqueStrings(summaryFields.coreSkills),
-        aiSkills: uniqueStrings(summaryFields.aiSkills),
-      },
+      summary: summaryFromProfile(extracted),
       extractModel: result.servedModel,
       extractPromptVersion: PROFILE_EXTRACT_PROMPT_VERSION,
     },
