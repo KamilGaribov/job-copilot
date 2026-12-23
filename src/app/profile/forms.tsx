@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProfileItemView } from "@/db/queries/profile";
-import type { ProfileSummary } from "@/schemas/profile";
+import type { Positioning, ProfileSummary } from "@/schemas/profile";
 import { IDLE, type ActionState } from "./action-state";
 import {
   addItemAction,
@@ -15,6 +15,7 @@ import {
   embedMissingAction,
   resetSummaryAction,
   saveItemAction,
+  savePositioningAction,
   saveSummaryAction,
   uploadCvAction,
 } from "./actions";
@@ -105,6 +106,46 @@ export function SummaryForm({ summary }: { summary: ProfileSummary | null }) {
         </Button>
         <Button type="button" variant="ghost" onClick={reset} disabled={pending || !summary}>
           Reset to CV values
+        </Button>
+        <ActionMessage state={state} />
+      </div>
+    </form>
+  );
+}
+
+export function PositioningForm({ positioning }: { positioning: Positioning | null }) {
+  const [state, formAction, pending] = useActionState(savePositioningAction, IDLE);
+  return (
+    <form action={formAction} className="flex flex-col gap-4">
+      <div key={JSON.stringify(positioning)} className="contents">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="aboutMe">About me</Label>
+          <Textarea
+            id="aboutMe"
+            name="aboutMe"
+            rows={6}
+            maxLength={4_000}
+            defaultValue={positioning?.aboutMe ?? ""}
+            placeholder="How you work and what makes you different, in your own words."
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="targetRoles">Target roles (comma separated)</Label>
+          <Input
+            id="targetRoles"
+            name="targetRoles"
+            defaultValue={joinList(positioning?.targetRoles ?? [])}
+            placeholder="Product Engineer, Founding Engineer"
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="goals">Goals</Label>
+          <Textarea id="goals" name="goals" rows={3} maxLength={2_000} defaultValue={positioning?.goals ?? ""} />
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <Button type="submit" variant="secondary" disabled={pending}>
+          {pending ? "Saving…" : "Save positioning"}
         </Button>
         <ActionMessage state={state} />
       </div>

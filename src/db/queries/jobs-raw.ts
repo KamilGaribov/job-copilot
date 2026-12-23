@@ -44,6 +44,13 @@ function toRow(job: PreparedJob) {
   };
 }
 
+/** Insert one posting (the paste form). Returns its id. */
+export async function insertRawPosting(db: Db, job: PreparedJob): Promise<number> {
+  const [row] = await db.insert(jobsRaw).values(toRow(job)).returning({ id: jobsRaw.id });
+  if (!row) throw new Error("Inserting the posting returned no row");
+  return row.id;
+}
+
 /** Rows per INSERT: about 13 parameters each, far below Postgres' 65,535 limit. */
 const INSERT_CHUNK = 500;
 

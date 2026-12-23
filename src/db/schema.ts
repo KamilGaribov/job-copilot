@@ -20,6 +20,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { EMBEDDING_DIMENSIONS } from "@config/embeddings";
 import { INGEST_SOURCES } from "@config/sources";
+import { HOURS_FITS, type NormalizedJob } from "@/schemas/job";
+import type { Positioning } from "@/schemas/profile";
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -42,6 +44,8 @@ export const seniorityEnum = pgEnum("seniority", ["junior", "mid", "senior", "le
 export const remoteEnum = pgEnum("remote_type", ["full", "hybrid", "onsite", "unknown"]);
 export const salaryPeriodEnum = pgEnum("salary_period", ["hour", "day", "week", "month", "year"]);
 export const verdictEnum = pgEnum("verdict", ["strong", "possible", "weak"]);
+/** How a job's stated working hours fit the candidate's day (computed by the hard filters). */
+export const hoursFitEnum = pgEnum("hours_fit", HOURS_FITS);
 
 export const applicationStatusEnum = pgEnum("application_status", [
   "shortlisted",
@@ -87,6 +91,8 @@ export const profile = pgTable(
     extracted: jsonb("extracted"),
     /** Editable summary (years, titles, skills). Starts as a copy of the extracted values. */
     summary: jsonb("summary"),
+    /** How the candidate wants to be presented: about me, target roles, goals. Written by the user, not extracted. */
+    positioning: jsonb("positioning").$type<Positioning>(),
     extractModel: text("extract_model"),
     extractPromptVersion: text("extract_prompt_version"),
     updatedAt: updatedAt(),
@@ -179,7 +185,8 @@ export const jobs = pgTable(
 
     // --- JobSchema fields (LLM normalization output) ---
     title: text("title").notNull(),
-    company: text("company").notNull(),
+    /** null when the posting does not name the company (some feeds and recruiter posts). */
+    company: text("company"),
     seniority: seniorityEnum("seniority").notNull().default("unknown"),
     remote: remoteEnum("remote").notNull().default("unknown"),
     locationRestrictions: text("location_restrictions"),
@@ -196,6 +203,12 @@ export const jobs = pgTable(
     description: text("description").notNull(),
     normalizeModel: text("normalize_model"),
     normalizePromptVersion: text("normalize_prompt_version"),
+    /** The cleaned JobSchema output. Filters re-run from it without another LLM call. */
+    normalized: jsonb("normalized").$type<NormalizedJob>().notNull(),
+    /** Corrections code made to the model's output (e.g. a salary the posting does not state). */
+    normalizeWarnings: text("normalize_warnings").array().notNull().default(sql`'{}'::text[]`),
+    /** When the posting was last normalized. Older than jobs_raw.content_updated_at means it changed since. */
+    normalizedAt: timestamp("normalized_at", { withTimezone: true }).notNull().defaultNow(),
 
     // --- Derived in code ---
     /** Stated pay converted to USD/hour (null when not stated). Used by filters and sorting. */
@@ -203,6 +216,9 @@ export const jobs = pgTable(
     salaryUsdHourlyMax: doublePrecision("salary_usd_hourly_max"),
     hardFilterPassed: boolean("hard_filter_passed"),
     hardFilterReasons: text("hard_filter_reasons").array().notNull().default(sql`'{}'::text[]`),
+    /** Passed, but worth a look (an ambiguous region, hours without a time zone). */
+    filterWarnings: text("filter_warnings").array().notNull().default(sql`'{}'::text[]`),
+    hoursFit: hoursFitEnum("hours_fit"),
     embedding: embedding(),
     /** Cosine similarity to the profile: best single CV item, and the mean over all items. */
     similarityMax: real("similarity_max"),
@@ -216,6 +232,7 @@ export const jobs = pgTable(
     uniqueIndex("jobs_raw_id_idx").on(t.rawId),
     index("jobs_status_idx").on(t.status),
     index("jobs_source_idx").on(t.source),
+    index("jobs_filter_idx").on(t.hardFilterPassed, t.postedAt),
     index("jobs_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
   ],
 );

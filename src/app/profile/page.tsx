@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDb } from "@/db/client";
 import { getProfileView, type ProfileView } from "@/db/queries/profile";
-import { AddItemForm, CvUploadForm, EmbedMissingButton, ProfileItemRow, SummaryForm } from "./forms";
+import { AddItemForm, CvUploadForm, EmbedMissingButton, PositioningForm, ProfileItemRow, SummaryForm } from "./forms";
 
 export default function ProfilePage() {
   return (
@@ -39,6 +39,19 @@ async function ProfileContent() {
             </CardHeader>
             <CardContent>
               <SummaryForm summary={view.summary} />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Positioning</CardTitle>
+              <CardDescription>
+                How you want to be presented. Scoring reads it for fit, and cover letters use it for angle and tone. It is
+                not a source of facts: every claim in a letter must still cite a profile item below. Kept when you
+                replace the CV.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PositioningForm positioning={view.positioning} />
             </CardContent>
           </Card>
           <ItemsCard items={view.items} />

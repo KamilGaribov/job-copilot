@@ -1,11 +1,14 @@
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { MAX_POSTING_AGE_DAYS } from "@config/filters";
 import { LLM_TASKS, resolveTaskModel } from "@config/models";
 import { SOURCE_LABELS } from "@config/sources";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
+import { getJobCounts } from "@/db/queries/jobs";
 import { getSourceSummary } from "@/db/queries/jobs-raw";
 import { getSystemStatus } from "@/db/queries/system";
 
@@ -15,10 +18,14 @@ export default function DashboardPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          Status counts, today&apos;s strong matches and weekly spend arrive with the pipeline milestones.
+          Pipeline counts. Today&apos;s strong matches and weekly spend arrive with scoring (Milestone 5) and costs
+          (Milestone 7).
         </p>
       </div>
       <div className="grid gap-6 md:grid-cols-2">
+        <Suspense fallback={<LoadingCard title="Jobs" />}>
+          <JobsCard />
+        </Suspense>
         <Suspense fallback={<LoadingCard title="System status" />}>
           <SystemStatusCard />
         </Suspense>
@@ -136,6 +143,52 @@ async function ModelRoutingCard() {
             ))}
           </TableBody>
         </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+async function JobsCard() {
+  await connection();
+  const counts = await getJobCounts(getDb(), MAX_POSTING_AGE_DAYS).catch(() => null);
+  const rows = counts
+    ? ([
+        ["Normalized", counts.normalized, "/jobs?view=all"],
+        ["Passed the hard filters", counts.passed, "/jobs"],
+        ["…with flexible hours", counts.flexible, "/jobs?hours=flexible"],
+        ["Filtered out", counts.filteredOut, "/jobs?view=filtered"],
+        ["Pasted by hand", counts.manual, "/jobs?view=all&source=manual"],
+      ] as const)
+    : [];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Jobs</CardTitle>
+        <CardDescription>
+          Posted in the last {MAX_POSTING_AGE_DAYS} days. Refresh with <code>pnpm ingest</code> then{" "}
+          <code>pnpm process</code>.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No jobs yet.</p>
+        ) : (
+          <Table>
+            <TableBody>
+              {rows.map(([label, count, href]) => (
+                <TableRow key={label}>
+                  <TableCell>
+                    <Link href={href} className="hover:underline">
+                      {label}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{count.toLocaleString("en-US")}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
       </CardContent>
     </Card>
   );

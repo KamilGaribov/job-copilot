@@ -1,6 +1,5 @@
 "use server";
 
-import Anthropic from "@anthropic-ai/sdk";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db/client";
@@ -8,11 +7,13 @@ import {
   addProfileItem,
   deleteProfileItem,
   getExtractedProfile,
+  updatePositioning,
   updateProfileItem,
   updateProfileSummary,
 } from "@/db/queries/profile";
 import { getEmbedder } from "@/embeddings";
-import { getLlm, LlmError, LlmRefusalError, LlmSchemaError, LlmTruncatedError } from "@/llm";
+import { getLlm } from "@/llm";
+import { llmErrorMessage } from "@/llm/user-message";
 import { MAX_PDF_BYTES, PdfTextError } from "@/pdf/extract-text";
 import {
   embedMissingProfileItems,
@@ -21,7 +22,7 @@ import {
   summaryFromProfile,
   type ProfileDeps,
 } from "@/pipeline/profile";
-import { ProfileSummarySchema } from "@/schemas/profile";
+import { PositioningSchema, ProfileSummarySchema } from "@/schemas/profile";
 import type { ActionState } from "./action-state";
 
 // Single-user local app: there is no auth layer (see README). Inputs are still validated,
@@ -37,13 +38,8 @@ const fail = (message: string): ActionState => ({ status: "error", message });
 /** Map known failures to messages for the UI; log the rest without any CV content. */
 function toUserMessage(error: unknown): string {
   if (error instanceof PdfTextError) return error.message;
-  if (error instanceof LlmRefusalError) return "The model declined to process this CV. Try again or check the file.";
-  if (error instanceof LlmTruncatedError) return "The CV is too long for one extraction call. Try a shorter version.";
-  if (error instanceof LlmSchemaError) return "The model returned an invalid profile. Please try again.";
-  if (error instanceof LlmError) return error.message;
-  if (error instanceof Anthropic.AuthenticationError) return "The Anthropic API key is missing or invalid (.env).";
-  if (error instanceof Anthropic.RateLimitError) return "Anthropic rate limit reached. Wait a minute and retry.";
-  if (error instanceof Anthropic.APIError) return `Anthropic API error${error.status ? ` (${error.status})` : ""}.`;
+  const llmMessage = llmErrorMessage(error, "this CV");
+  if (llmMessage) return llmMessage;
   console.error("[profile] unexpected error:", error instanceof Error ? `${error.name}: ${error.message}` : error);
   return "Something went wrong. Check the server log.";
 }
@@ -110,6 +106,22 @@ export async function resetSummaryAction(): Promise<ActionState> {
   await updateProfileSummary(getDb(), summaryFromProfile(extracted));
   refresh();
   return ok("Summary reset to the values extracted from the CV.");
+}
+
+export async function savePositioningAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const text = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value.trim() : "";
+  };
+  const positioning = PositioningSchema.safeParse({
+    aboutMe: text("aboutMe"),
+    targetRoles: parseSkillList(text("targetRoles")),
+    goals: text("goals"),
+  });
+  if (!positioning.success) return fail("Too long: keep About me under 4,000 characters and goals under 2,000.");
+  if (!(await updatePositioning(getDb(), positioning.data))) return fail("Upload a CV first.");
+  refresh();
+  return ok("Positioning saved.");
 }
 
 const ItemFields = z.object({

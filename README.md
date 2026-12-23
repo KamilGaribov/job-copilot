@@ -2,7 +2,7 @@
 
 A personal, AI-assisted job search tool. It collects remote job postings from public APIs, normalizes them with an LLM, filters and ranks them against my CV, and drafts tailored cover letters that cite only facts from that CV. **I review and submit every application myself.** Nothing is auto-applied and no site is scraped.
 
-> Status: **Milestone 3 of 8 (ingestion: ten public job sources → deduplicated raw postings)**. Sections marked _(coming)_ are filled in as milestones land.
+> Status: **Milestone 4 of 8 (normalization with an LLM, hard filters in code, the `/jobs` list and the "Paste a job" form)**. Sections marked _(coming)_ are filled in as milestones land.
 
 ## Core loop
 
@@ -46,7 +46,8 @@ cp .env.example .env        # add OPENAI_API_KEY; Anthropic key or `ant auth log
 pnpm db:up                  # Postgres 16 + pgvector on localhost:5432
 pnpm db:migrate             # enables pgvector, creates tables
 pnpm ingest                 # fetch postings from the public job APIs (~30 s)
-pnpm dev                    # http://localhost:3000 → /profile to upload your CV
+pnpm process                # pre-screen, normalize new postings with Haiku, run the hard filters (~$0.40 the first time)
+pnpm dev                    # http://localhost:3000 → /profile to upload your CV, /jobs for the list
 ```
 
 ## Scripts
@@ -61,26 +62,27 @@ pnpm dev                    # http://localhost:3000 → /profile to upload your 
 | `pnpm typecheck` / `lint` | `tsc --noEmit` / ESLint |
 | `pnpm db:up` / `db:down` | Start / stop the database container |
 | `pnpm db:generate` / `db:migrate` / `db:studio` | Drizzle migrations and browser |
-| `pnpm process`, `pnpm eval:*` | _(coming in milestones 4–7)_ |
+| `pnpm process` | Raw postings → pre-screen (code) → normalize (LLM, only new or changed postings) → hard filters (code). Flags: `--dry-run` (funnel and estimated cost, no calls), `--limit 20`, `--filters-only` (re-run filters after editing `config/filters.ts`), `--renormalize` (redo jobs from an older prompt version), `--concurrency 4` |
+| `pnpm eval:*` | _(coming in Milestone 7)_ |
 
 ## Project structure
 
 ```
-config/        model routing, prices, embeddings, job sources and company boards (filters: coming)
+config/        model routing, prices, embeddings, job sources and company boards, filter rules
 drizzle/       SQL migrations (0000 enables pgvector)
 evals/         eval datasets and results (coming)
-scripts/       CLI entry points (profile:import, ingest; process/evals coming)
-tests/fixtures/ fictional test data (sample CV PDF, source API responses)
+scripts/       CLI entry points (profile:import, ingest, process; evals coming)
+tests/fixtures/ fictional test data (sample CV PDF, source API responses, job postings incl. an injection attack)
 src/app/       Next.js routes
 src/db/        Drizzle schema, client, queries
 src/env.ts     Zod-validated environment
 src/llm/       single entry point for every LLM call: routing, structured output, stop_reason checks, llm_calls log
 src/embeddings/ embedding provider interface (OpenAI implementation), batching, cost log
-src/prompts/   versioned prompts (profile-extract.v1) and the untrusted-text wrapper
+src/prompts/   versioned prompts (profile-extract.v1, job-normalize.v1) and the untrusted-text wrapper
 src/schemas/   Zod schemas shared by prompts, DB and UI
 src/pdf/       PDF → text (unpdf)
 src/sources/   one adapter per job source (JSON APIs and RSS feeds), HTML → text, polite HTTP client with cache
-src/pipeline/  orchestration (CV import, ingest planning and dedupe)
+src/pipeline/  orchestration: CV import, ingest and dedupe, pre-screen, normalization, hard filters, time zones, pasted jobs
 src/evals/     (coming)
 ```
 
@@ -100,11 +102,21 @@ Only public APIs meant for reuse. Nothing is scraped and nothing is submitted au
 | We Work Remotely | Official RSS feeds for full-stack, front-end and back-end programming | 2 h cache | Link to the job on We Work Remotely |
 | Djinni | Official RSS: `djinni.co/jobs/rss/?primary_keyword=…&employment=remote`, 6 keywords | 2 h cache | Link to the job on Djinni |
 | Hacker News | Algolia HN API: newest "Ask HN: Who is hiring?" thread, one request for the whole tree | 3 h cache | Link to the original comment |
-| Pasted by hand | `/jobs/new` _(Milestone 4)_ | Never fetched: only the text you paste | Your own link |
+| Pasted by hand | `/jobs/new` | Never fetched: only the text you paste (the link is stored, never opened) | Your own link |
 
 The 30 company boards live in `config/companies.ts`. Each was checked against its live API before it was added. `pnpm ingest --dry-run` re-checks them all without writing anything. Search keywords, categories and feed keywords for the aggregators live in `config/sources.ts`.
 
 **Not collected automatically:** LinkedIn and Indeed (their terms forbid it) and JustJoin.it (no public API, and its robots.txt disallows `/api/`). Postings from those sites come in through the paste form.
+
+## Filters
+
+From raw posting to the list, cheapest step first (`config/filters.ts` holds every threshold):
+
+1. **Pre-screen (code, free):** posted in the last 30 days; an engineering title in the target stack; not marked on-site or hybrid by the board's own fields; a location that is not only places outside Azerbaijan's regions ("Remote - US", "Canada, USA"). Unclear cases go on. The same job on several boards is read once, from the company's own board when there is one.
+2. **Normalization (Claude Haiku):** the posting, wrapped as untrusted data, becomes a `JobSchema` object. A salary the posting does not state is dropped in code.
+3. **Hard filters (code, free to re-run):** remote only; a region that includes Azerbaijan; Baku (UTC+4) inside any stated candidate time zone range; fixed hours that start 08:00–13:00 Baku time; any required overlap inside 08:00–21:00 Baku time; not junior or an internship; stated pay at least $35/h at the top of the range. **Unknown values pass.** Ambiguous ones (a "Europe" region, hours without a time zone) pass with a warning.
+
+The list ranks flexible hours first, then postings that do not state hours, then fixed schedules that fit.
 
 ## Data model
 

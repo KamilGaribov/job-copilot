@@ -1,7 +1,14 @@
 import { asc, eq, isNull, max, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { profile, profileItems } from "@/db/schema";
-import { ProfileSchema, ProfileSummarySchema, type Profile, type ProfileSummary } from "@/schemas/profile";
+import {
+  PositioningSchema,
+  ProfileSchema,
+  ProfileSummarySchema,
+  type Positioning,
+  type Profile,
+  type ProfileSummary,
+} from "@/schemas/profile";
 
 /** The app has exactly one profile row (see the profile_singleton check). */
 export const PROFILE_ID = 1;
@@ -19,6 +26,7 @@ export interface ProfileView {
   fileName: string | null;
   rawTextLength: number;
   summary: ProfileSummary | null;
+  positioning: Positioning | null;
   extractModel: string | null;
   extractPromptVersion: string | null;
   updatedAt: Date;
@@ -39,6 +47,7 @@ export async function getProfileView(db: Db): Promise<ProfileView | null> {
       // Only the length: the page never needs the CV text itself.
       rawTextLength: sql<number>`length(${profile.rawText})`.mapWith(Number),
       summary: profile.summary,
+      positioning: profile.positioning,
       extractModel: profile.extractModel,
       extractPromptVersion: profile.extractPromptVersion,
       updatedAt: profile.updatedAt,
@@ -62,7 +71,13 @@ export async function getProfileView(db: Db): Promise<ProfileView | null> {
     .orderBy(asc(profileItems.position), asc(profileItems.id));
 
   const summary = ProfileSummarySchema.safeParse(row.summary);
-  return { ...row, summary: summary.success ? summary.data : null, items };
+  const positioning = PositioningSchema.safeParse(row.positioning);
+  return {
+    ...row,
+    summary: summary.success ? summary.data : null,
+    positioning: positioning.success ? positioning.data : null,
+    items,
+  };
 }
 
 /** Replace the whole profile after a new CV upload: one transaction, old items removed. */
@@ -99,6 +114,16 @@ export async function updateProfileSummary(db: Db, summary: ProfileSummary): Pro
   const updated = await db
     .update(profile)
     .set({ summary })
+    .where(eq(profile.id, PROFILE_ID))
+    .returning({ id: profile.id });
+  return updated.length > 0;
+}
+
+/** Kept across CV uploads: it is written by the user, not extracted from the CV. */
+export async function updatePositioning(db: Db, positioning: Positioning): Promise<boolean> {
+  const updated = await db
+    .update(profile)
+    .set({ positioning })
     .where(eq(profile.id, PROFILE_ID))
     .returning({ id: profile.id });
   return updated.length > 0;

@@ -43,6 +43,13 @@
       "when": 1798040047134,
       "tag": "0005_more_job_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798041509517,
+      "tag": "0006_job_normalization",
+      "breakpoints": true
     }
   ]
 }
