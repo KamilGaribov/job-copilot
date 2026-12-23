@@ -8,9 +8,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
+import { APPLICATION_STATUSES, getTrackerCounts } from "@/db/queries/applications";
 import { getJobCounts } from "@/db/queries/jobs";
 import { getSourceSummary } from "@/db/queries/jobs-raw";
 import { getSystemStatus } from "@/db/queries/system";
+import { STATUS_LABELS } from "./jobs/format";
 
 export default function DashboardPage() {
   return (
@@ -24,6 +26,9 @@ export default function DashboardPage() {
       <div className="grid gap-6 md:grid-cols-2">
         <Suspense fallback={<LoadingCard title="Jobs" />}>
           <JobsCard />
+        </Suspense>
+        <Suspense fallback={<LoadingCard title="Tracker" />}>
+          <TrackerCard />
         </Suspense>
         <Suspense fallback={<LoadingCard title="System status" />}>
           <SystemStatusCard />
@@ -187,6 +192,42 @@ async function JobsCard() {
                     </Link>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{count.toLocaleString("en-US")}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+async function TrackerCard() {
+  await connection();
+  const counts = await getTrackerCounts(getDb()).catch(() => null);
+  const total = counts ? APPLICATION_STATUSES.reduce((sum, status) => sum + counts[status], 0) : 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Link href="/tracker" className="hover:underline">
+            Tracker
+          </Link>
+          {counts && counts.followUpsDue > 0 && <Badge variant="destructive">{counts.followUpsDue} follow-up{counts.followUpsDue === 1 ? "" : "s"} due</Badge>}
+        </CardTitle>
+        <CardDescription>Applications by status. Opening a posting from the app counts as applying.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!counts || total === 0 ? (
+          <p className="text-sm text-muted-foreground">No applications yet.</p>
+        ) : (
+          <Table>
+            <TableBody>
+              {APPLICATION_STATUSES.filter((status) => counts[status] > 0).map((status) => (
+                <TableRow key={status}>
+                  <TableCell>{STATUS_LABELS[status]}</TableCell>
+                  <TableCell className="text-right tabular-nums">{counts[status]}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

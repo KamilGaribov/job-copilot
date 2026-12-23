@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { jobs, jobsRaw, llmCalls, scores, type JobSource } from "@/db/schema";
+import { COVER_LETTER_MENTION_PATTERN } from "@config/applications";
+import { applications, jobs, jobsRaw, llmCalls, scores, type JobSource } from "@/db/schema";
 import type { DimensionScores, ScoreReason, Verdict } from "@/pipeline/score";
+import type { ApplicationStatus } from "./applications";
 import type { HoursFit, NormalizedJob } from "@/schemas/job";
 import { prefilterRank } from "./scoring";
 
@@ -303,9 +305,16 @@ export interface JobListItem {
   /** Normalized again since the last score: the score may be out of date. */
   scoreStale: boolean;
   openedAt: Date | null;
+  /** Status in the tracker, or null when the job has no application. */
+  applicationStatus: ApplicationStatus | null;
+  /** The posting mentions a cover letter or motivation letter (config/applications.ts). */
+  mentionsCoverLetter: boolean;
   /** Age in whole days, computed by the database clock (render code must not read the time). */
   ageDays: number | null;
 }
+
+/** Postgres regex match, case-insensitive; the same pattern works in JavaScript. */
+const mentionsCoverLetter = sql<boolean>`coalesce(${jobs.description} ~* ${COVER_LETTER_MENTION_PATTERN}, false)`;
 
 /** Best hours fit first, as config and the user asked: flexible, then not stated, then a fitting schedule. */
 const hoursRank = sql`array_position(array['flexible','not_stated','unclear','in_window','out_of_window']::hours_fit[], ${jobs.hoursFit})`;
@@ -372,9 +381,12 @@ export async function listJobs(db: Db, query: JobListQuery): Promise<{ rows: Job
         verdict: jobs.verdict,
         scoreStale: sql<boolean>`coalesce(${jobs.scoredAt} < ${jobs.normalizedAt}, false)`,
         openedAt: jobs.openedAt,
+        applicationStatus: applications.status,
+        mentionsCoverLetter,
         ageDays: sql<number | null>`floor(extract(epoch from now() - ${jobs.postedAt}) / 86400)::int`,
       })
       .from(jobs)
+      .leftJoin(applications, eq(applications.jobId, jobs.id))
       .where(where)
       .orderBy(...(query.sort === "newest" ? newestOrder : matchOrder))
       .limit(query.pageSize)
@@ -458,6 +470,7 @@ export async function getJobDetail(db: Db, jobId: number) {
       hasEmbedding: sql<boolean>`${jobs.embedding} is not null`,
       scoreStale: sql<boolean>`coalesce(${jobs.scoredAt} < ${jobs.normalizedAt}, false)`,
       openedAt: jobs.openedAt,
+      mentionsCoverLetter,
     })
     .from(jobs)
     .where(eq(jobs.id, jobId));
@@ -520,9 +533,4 @@ export async function markJobOpened(db: Db, jobId: number): Promise<string | nul
     .where(and(eq(jobs.id, jobId), sql`${jobs.url} ~* '^https?://'`))
     .returning({ url: jobs.url });
   return row?.url ?? null;
-}
-
-export async function clearJobOpened(db: Db, jobId: number): Promise<boolean> {
-  const updated = await db.update(jobs).set({ openedAt: null }).where(eq(jobs.id, jobId)).returning({ id: jobs.id });
-  return updated.length > 0;
 }

@@ -7,8 +7,11 @@ import { SOURCE_LABELS } from "@config/sources";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDb } from "@/db/client";
+import { getApplication } from "@/db/queries/applications";
 import { getJobDetail, getJobScores, type JobDetail, type StoredScore } from "@/db/queries/jobs";
+import { getProfileView } from "@/db/queries/profile";
 import { closestProfileItems, type ClosestItem } from "@/db/queries/scoring";
+import { letterProfileFrom, letterSources } from "@/pipeline/cover-letter-run";
 import { DIMENSION_LABELS, DIMENSIONS } from "@/pipeline/score";
 import {
   formatAge,
@@ -24,6 +27,7 @@ import {
   verdictVariant,
 } from "../format";
 import { PostingLink } from "../posting-link";
+import { ApplicationCard, CoverLetterCard } from "./application-cards";
 import { ScoreButton } from "./score-button";
 
 export default function JobPage(props: PageProps<"/jobs/[id]">) {
@@ -46,12 +50,15 @@ async function JobDetailView({ id }: { id: string }) {
   const jobId = Number(id);
   if (!Number.isInteger(jobId) || jobId <= 0) notFound();
   const db = getDb();
-  const [job, scores, closest] = await Promise.all([
+  const [job, scores, closest, application, profile] = await Promise.all([
     getJobDetail(db, jobId),
     getJobScores(db, jobId),
     closestProfileItems(db, jobId, PREFILTER.closestItems),
+    getApplication(db, jobId),
+    getProfileView(db),
   ]);
   if (!job) notFound();
+  const sources = profile ? letterSources(letterProfileFrom(profile)) : new Map<number, string>();
   const n = job.normalized;
   const [latest, ...older] = scores;
 
@@ -85,6 +92,7 @@ async function JobDetailView({ id }: { id: string }) {
         <div className="flex flex-col gap-6 lg:col-span-2">
           {latest ? <ScoreCard score={latest} stale={job.scoreStale} /> : <NotScoredCard job={job} />}
           {older.length > 0 && <ScoreHistory scores={older} />}
+          <CoverLetterCard jobId={job.id} letter={application?.coverLetter ?? null} sources={sources} mentionsCoverLetter={job.mentionsCoverLetter} />
           <Card>
             <CardHeader>
               <CardTitle>Original posting</CardTitle>
@@ -96,6 +104,7 @@ async function JobDetailView({ id }: { id: string }) {
           </Card>
         </div>
         <div className="flex flex-col gap-6">
+          <ApplicationCard jobId={job.id} application={application} />
           <FactsCard job={job} />
           <FiltersCard job={job} />
           <ClosestItemsCard job={job} items={closest} />

@@ -1,6 +1,6 @@
 import type { HoursFit } from "@/schemas/job";
 
-/** Display helpers shared by /jobs and /jobs/new. Pure functions: no clock, no data access. */
+/** Display helpers shared by /jobs, /jobs/[id], /jobs/new and /tracker. Pure functions: no clock, no data access. */
 
 export const HOURS_LABELS: Record<HoursFit, string> = {
   flexible: "Flexible",
@@ -69,4 +69,30 @@ export const percent = (value: number | null) => (value === null ? "—" : `${Ma
 /** Text for the link to a posting at its source. */
 export function postingLinkLabel(source: string, sourceLabel: string): string {
   return source === "manual" ? "Original posting" : `Posting at ${sourceLabel}`;
+}
+
+export const STATUS_LABELS = {
+  shortlisted: "Shortlisted",
+  applied: "Applied",
+  interview: "Interview",
+  offer: "Offer",
+  rejected: "Rejected",
+  archived: "Archived",
+} as const;
+export type StatusKey = keyof typeof STATUS_LABELS;
+
+export const statusVariant = (status: StatusKey) =>
+  status === "offer" || status === "interview" ? "default" : status === "rejected" ? "destructive" : status === "archived" ? "ghost" : "secondary";
+
+/** A YYYY-MM-DD follow-up date as "31 Dec"; the date has no time, so it is read as UTC. */
+export function formatCalendarDate(date: string): string {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+}
+
+/** "Follow up today", "Follow up 2 days ago", "Follow up in 5 days", from a day count computed by the database. */
+export function formatFollowUp(inDays: number | null): string | null {
+  if (inDays === null) return null;
+  if (inDays === 0) return "Follow up today";
+  if (inDays < 0) return `Follow-up overdue by ${-inDays} day${inDays === -1 ? "" : "s"}`;
+  return `Follow up in ${inDays} day${inDays === 1 ? "" : "s"}`;
 }

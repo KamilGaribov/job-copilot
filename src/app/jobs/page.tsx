@@ -29,6 +29,8 @@ import {
   HOURS_HINTS,
   HOURS_LABELS,
   postingLinkLabel,
+  STATUS_LABELS,
+  statusVariant,
   VERDICT_LABELS,
   verdictVariant,
 } from "./format";
@@ -252,6 +254,15 @@ function JobRow({ job }: { job: JobListItem }) {
             </Link>
             {job.aiRelated && <Badge variant="secondary">AI</Badge>}
             {job.seniority !== "unknown" && <Badge variant="outline">{job.seniority}</Badge>}
+            {/* An opened posting already shows "✓ Opened" (= applied); other statuses get a badge. */}
+            {job.applicationStatus && !(job.applicationStatus === "applied" && job.openedAt) && (
+              <Badge variant={statusVariant(job.applicationStatus)}>{STATUS_LABELS[job.applicationStatus]}</Badge>
+            )}
+            {job.mentionsCoverLetter && (
+              <Badge variant="outline" title="The posting mentions a cover letter, a motivation letter or a 'why us' answer.">
+                letter
+              </Badge>
+            )}
           </div>
           <p className="text-sm text-muted-foreground">
             {job.company ?? "Company not named"}
