@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadSourceFixture } from "../../tests/fixtures/sources/load";
+import { loadSourceFixture, unexpectedText } from "../../tests/fixtures/sources/load";
 import { createHnSource, findHiringThread, hnItemUrl, hnSearchUrl, parseHiringThread } from "./hn";
 import type { HttpClient } from "./http";
 
@@ -64,6 +64,7 @@ describe("createHnSource", () => {
   it("finds the thread, then fetches its comment tree in one request", async () => {
     const urls: string[] = [];
     const http: HttpClient = {
+      getText: unexpectedText,
       async getJson(url) {
         urls.push(url);
         return { body: loadSourceFixture(url === hnSearchUrl() ? "hn-search" : "hn-thread"), fromCache: false };

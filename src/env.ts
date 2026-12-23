@@ -21,6 +21,8 @@ export const EnvSchema = z.object({
   ANTHROPIC_API_KEY: optionalString,
   // Needed only when embeddings are computed (Milestone 2+).
   OPENAI_API_KEY: optionalString,
+  /** Optional: a free Himalayas key raises its rate limits (the API works without one). */
+  HIMALAYAS_API_KEY: optionalString,
 
   // Model routing, see config/models.ts. Group vars first, then per-task overrides.
   LLM_MODEL_EXTRACT: optionalModel,

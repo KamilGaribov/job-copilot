@@ -1,0 +1,45 @@
+{
+  "apiVersion": "3",
+  "documentationUrl": "https://jobi.cy/apidocs",
+  "friendlyNotice": "Thanks for using Jobicy API! Please ensure Jobicy is clearly credited with a direct link to the source (shortened for the fixture).",
+  "success": true,
+  "statusCode": 200,
+  "jobCount": 2,
+  "hasMore": false,
+  "nextCursor": null,
+  "appliedFilters": { "count": 100, "industry": "dev" },
+  "jobs": [
+    {
+      "id": 170001,
+      "url": "https://jobicy.com/jobs/170001-senior-node-engineer",
+      "jobSlug": "170001-senior-node-engineer",
+      "jobTitle": "Senior Node.js Engineer",
+      "companySlug": "fictional-fintech",
+      "companyName": "Fictional Fintech",
+      "jobIndustry": ["Software Engineering"],
+      "jobType": ["Full-Time", "Contract"],
+      "jobTypeSlugs": ["full-time", "contract"],
+      "jobGeo": "Austria,  Croatia,  Europe",
+      "jobLevel": "Senior",
+      "jobExcerpt": "Build payment APIs.",
+      "jobDescription": "<p>Build payment APIs in Node.js.</p>",
+      "pubDate": "2026-12-23T12:04:41+00:00",
+      "expiryDate": "2027-01-22T23:59:59+00:00",
+      "salaryMin": "70000",
+      "salaryMax": "95000",
+      "salaryCurrency": "EUR",
+      "salaryPeriod": "yearly"
+    },
+    {
+      "id": "170002",
+      "url": "https://jobicy.com/jobs/170002-frontend-developer",
+      "jobTitle": "Frontend Developer",
+      "companyName": "Pixel Example",
+      "jobType": "Full-Time",
+      "jobGeo": "Anywhere",
+      "jobLevel": "Any",
+      "jobDescription": "<p>Vue or React.</p>",
+      "pubDate": "2026-12-20T09:00:00+00:00"
+    }
+  ]
+}

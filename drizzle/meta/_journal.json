@@ -36,6 +36,13 @@
       "when": 1798036945893,
       "tag": "0004_jobs_raw_ingest_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798040047134,
+      "tag": "0005_more_job_sources",
+      "breakpoints": true
     }
   ]
 }

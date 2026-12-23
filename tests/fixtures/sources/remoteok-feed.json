@@ -1,0 +1,34 @@
+[
+  { "last_updated": 1798031099, "legal": "API Terms of Service: Please link back to the URL on Remote OK and mention Remote OK as a source (shortened for the fixture)." },
+  {
+    "slug": "remote-senior-react-engineer-example-tools-1100001",
+    "id": "1100001",
+    "epoch": 1797926440,
+    "date": "2026-12-22T08:00:40+00:00",
+    "company": "Example Tools",
+    "company_logo": "",
+    "position": "Senior React Engineer",
+    "tags": ["react", "typescript", "senior"],
+    "logo": "",
+    "description": "<p>Join a <strong>remote-first</strong> team.</p>",
+    "location": "Worldwide",
+    "salary_min": 90000,
+    "salary_max": 120000,
+    "apply_url": "https://remoteOK.com/remote-jobs/remote-senior-react-engineer-example-tools-1100001",
+    "url": "https://remoteOK.com/remote-jobs/remote-senior-react-engineer-example-tools-1100001"
+  },
+  {
+    "slug": "remote-backend-developer-sample-co-1100002",
+    "id": 1100002,
+    "epoch": "1797840000",
+    "company": "Sample Co",
+    "position": "Backend Developer",
+    "tags": [],
+    "description": "<p>Python and Postgres. It\u00e2\u0080\u0099s async \u00e2\u0080\u0094 caf\u00c3\u00a9 hours.</p>",
+    "location": "",
+    "salary_min": 0,
+    "salary_max": 0,
+    "url": "https://remoteOK.com/remote-jobs/remote-backend-developer-sample-co-1100002"
+  },
+  { "id": "1100003", "company": "No Position Inc", "url": "https://remoteOK.com/remote-jobs/x-1100003" }
+]

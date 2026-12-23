@@ -1,22 +1,33 @@
 import type { IngestSource } from "@config/sources";
 import { createAshbySource } from "./ashby";
+import { createDjinniSource } from "./djinni";
 import { createGreenhouseSource } from "./greenhouse";
+import { createHimalayasSource } from "./himalayas";
 import { createHnSource } from "./hn";
+import { createJobicySource } from "./jobicy";
 import { createLeverSource } from "./lever";
+import { createRemoteOkSource } from "./remoteok";
 import { createRemotiveSource } from "./remotive";
 import type { SourceAdapter } from "./types";
+import { createWwrSource } from "./weworkremotely";
 
-/**
- * All sources, in priority order: when two sources carry the same posting, the first
- * one ingested is kept as the original. Company boards come first because they hold
- * the most structured data.
- */
-export function createSources(): Record<IngestSource, SourceAdapter> {
+export interface SourceOptions {
+  /** Optional free key: higher Himalayas rate limits. The API works without one. */
+  himalayasApiKey?: string;
+}
+
+/** All sources. Ingest runs them in the priority order of INGEST_SOURCES (config/sources.ts). */
+export function createSources(options: SourceOptions = {}): Record<IngestSource, SourceAdapter> {
   return {
     greenhouse: createGreenhouseSource(),
     lever: createLeverSource(),
     ashby: createAshbySource(),
+    himalayas: createHimalayasSource({ apiKey: options.himalayasApiKey }),
     remotive: createRemotiveSource(),
+    remoteok: createRemoteOkSource(),
+    jobicy: createJobicySource(),
+    weworkremotely: createWwrSource(),
+    djinni: createDjinniSource(),
     hn: createHnSource(),
   };
 }

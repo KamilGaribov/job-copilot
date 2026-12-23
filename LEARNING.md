@@ -181,6 +181,7 @@ Milestone 3 makes no LLM calls. It decides what the LLM will read in every later
 - **Collected:** 3,309 postings (Greenhouse 2,306, Ashby 665, Hacker News 227, Lever 99, Remotive 12) from 30 company boards, the Remotive feed and the December "Who is hiring?" thread.
 - **Timing:** fetching everything over the network took 14.8 s. Re-running from the cache took 2.3 s and wrote nothing: 3,309 unchanged.
 - **Size:** `jobs_raw` holds 42 MB.
+- **Extended the same day** with five aggregators (Himalayas, Remote OK, Jobicy, We Work Remotely, Djinni): 1,170 more postings, 4,473 unique in total. A full network pass over all ten sources takes 32.7 s, a cached one 5.6 s, and the table holds 53 MB. See section 7.
 
 ### 1. Garbage in, garbage out: what the LLM will read
 
@@ -245,15 +246,46 @@ All requests go through one client (`createHttpClient`):
 - **Unit tests run on fixtures** in `tests/fixtures/sources/`. Each file copies a real response's *shape*: field names, nesting, Greenhouse's double-encoded HTML, string-or-number ids, unlisted Ashby jobs, deleted HN comments. The *content* is invented, because the repo should not redistribute real postings or Hacker News usernames.
 - **`pnpm test:live` adds a contract test** (`sources.live.test.ts`). It runs the real parsers on real responses from one board per source and asserts that nothing is invalid. When a provider renames a field, this fails before the pipeline silently loses data. It found a real case on day one: top-level HN comments like "." that are not job posts. The parser now skips posts shorter than 40 characters.
 
+### 7. Five more sources: aggregators, server-side filters and messy feeds
+
+The first five sources answered "what are these 30 companies hiring for?". Most of what they return is not usable from Baku: it is old, onsite or limited to one country. Remote-only aggregators answer a better question, "what remote jobs were posted this month?". Postings within 30 days, measured on 2026-12-23:
+
+| Source | Unique postings | Within 30 days |
+| --- | --- | --- |
+| Greenhouse / Ashby / Lever (30 company boards) | 3,066 | 966 (32%) |
+| Aggregators (Himalayas, Remote OK, Jobicy, We Work Remotely, Djinni) | 1,170 | 1,148 (98%) |
+
+**Filter at the source when the source can.** Himalayas' search takes `country=AZ` and returns only jobs open to candidates in Azerbaijan: all 134 of its postings pass the region rule before any code runs (92 worldwide, 42 with country lists that name Azerbaijan). Compare Remote OK, which has no such filter: 62 of its 100 latest jobs are "US Only". A server-side filter is free and exact. Every other filter costs either code that guesses or an LLM call. The same idea, weaker: Jobicy's `industry=dev`, We Work Remotely's programming categories, Djinni's `employment=remote`.
+
+**Stop paging when the data stops being useful.** Himalayas and Jobicy sort newest first, so the adapters stop requesting pages once a page is entirely older than `MAX_POSTING_AGE_DAYS` (30, in `config/filters.ts`). It is the same constant the Milestone 4 freshness filter will use, so the fetcher and the filter cannot drift apart.
+
+**RSS is XML, and XML parsers guess.** `fast-xml-parser` turns a feed with one `<item>` into an object and a feed with several into an array, so `isArray` pins `item` (and `category`) to always be arrays. Descriptions arrive either as escaped HTML or inside CDATA. Both decode to the same HTML, then go through the same `htmlToText`. Feed items also carry less structure than APIs. We Work Remotely packs the company into the title ("Company: Job title"), so the adapter splits at the first `: `. Djinni has no company or location fields at all, so those stay `null` and the normalizer reads them from the text. An honest `null` is better than a guess made in the fetcher.
+
+**Real feeds are dirtier than their docs.**
+
+- *Double-encoded text.* Remote OK's API returns "Itâs" for "It's": UTF-8 bytes were decoded as Latin-1 and encoded again before the response left their server. One response held 1,653 C1 control characters and no real curly quotes. `repairMojibake` finds runs of characters that form a valid UTF-8 byte sequence and decodes them back with a strict decoder, leaving anything else alone. It only runs when the text contains C1 control characters, which never appear in real prose, so clean text cannot be damaged.
+- *Repeated items.* Two We Work Remotely feeds listed 5 jobs twice between them (4 in full-stack, 1 in back-end), and paged searches can shift a job onto the next page while you read. Every source now drops repeats inside a run, within a target and across targets (`runTargets`).
+- *Re-posts.* Djinni re-posted 2 jobs under new ids with the same text. The content hash caught both.
+
+**Terms decide the design, per source.**
+
+- Himalayas requires its `applicationLink`, unchanged, as the apply link and Himalayas shown as the source. It forbids passing postings on to other job boards; this tool shows them to one person.
+- Jobicy asks for at most one automated pass an hour, so it gets a 1-hour `minRefetchMs` floor like Remotive's.
+- Remote OK asks for a followed link back and its name.
+- JustJoin.it has no public API, and its robots.txt disallows `/api/`, so it is not collected at all. Its postings come in through the paste form in Milestone 4.
+
+**What exact dedupe misses across boards.** 73 company and title pairs appear on more than one board (most often Greenhouse and We Work Remotely, then Greenhouse and Jobicy). The content hash does not link them, because aggregators rewrite the description. Milestone 4 will link those before normalization, so the LLM is not paid twice for one job. When it does, the company's own board wins, because it has the direct apply link and the richest fields.
+
 **Where it lives.**
 
 | Part | Files |
 | --- | --- |
-| Sources | `config/companies.ts` (30 verified boards), `config/sources.ts` (User-Agent, TTLs, limits, attribution) |
-| Adapters | `src/sources/greenhouse.ts`, `lever.ts`, `ashby.ts`, `remotive.ts`, `hn.ts`, shared `board.ts` |
+| Sources | `config/companies.ts` (30 verified boards), `config/sources.ts` (User-Agent, TTLs, limits, attribution, search keywords), `config/filters.ts` (`MAX_POSTING_AGE_DAYS`) |
+| Adapters | `src/sources/greenhouse.ts`, `lever.ts`, `ashby.ts`, `remotive.ts`, `hn.ts`, `himalayas.ts`, `remoteok.ts`, `jobicy.ts`, `weworkremotely.ts`, `djinni.ts`, shared `board.ts` (`runTargets`) |
+| RSS | `src/sources/rss.ts` (`parseRssItems`) |
 | HTML → text | `src/sources/html.ts` (`htmlToText`) |
 | HTTP client | `src/sources/http.ts` (`createHttpClient`, `createFileCache`) |
-| Validation helpers | `src/sources/parse.ts` (`parseItems`) |
+| Validation and field helpers | `src/sources/parse.ts` (`parseItems`, `formatSalaryRange`, `summarizeCountries`, `repairMojibake`) |
 | Dedupe | `src/pipeline/dedupe.ts` (`canonicalizeUrl`, `contentHash`) |
 | Ingest planning | `src/pipeline/ingest.ts` (`planIngest`, `ingestJobs`) |
 | Database writes | `src/db/queries/jobs-raw.ts` (`applyIngestPlan`) |
@@ -270,3 +302,6 @@ Make it idempotent: key every posting by (source, external id), compare a conten
 
 **Q3. How do you call third-party APIs politely and robustly?**
 Identify the client honestly without personal data. Throttle per host. Retry only transient failures (429, 5xx, timeouts, network errors) with exponential backoff, jitter and `Retry-After`, and fail fast on 4xx. Set a timeout on every request. Cache responses with a TTL, and treat a provider's stated limit as a hard floor that a "force refresh" flag cannot bypass. Validate every response at the boundary, item by item, so one changed field costs one item, not the whole source. Follow each provider's terms, including attribution, and run a contract test against the live API to catch shape changes early.
+
+**Q4. An API returns "Itâs" where the text should say "It's". What happened, and how do you fix it safely?**
+Mojibake: the text was UTF-8, something decoded the bytes as Latin-1 (or Windows-1252), and the result was encoded as UTF-8 again. The curly apostrophe is three bytes, E2 80 99, so it becomes three characters, "â" plus two invisible C1 controls. First prove where it happens: if the raw response bytes already contain the double encoding, the provider's data is broken and your decoding is fine. The fix reverses the bad step, but narrowly. Only touch text that shows the symptom (C1 controls never occur in real prose), only rewrite runs of characters that form a valid UTF-8 sequence, and decode with a strict decoder that throws rather than inventing replacement characters. Apply it only to the source that needs it, and keep the raw payload unchanged so the repair can be revisited.

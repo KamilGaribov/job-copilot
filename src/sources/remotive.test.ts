@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SOURCE_SETTINGS } from "@config/sources";
-import { loadSourceFixture } from "../../tests/fixtures/sources/load";
+import { loadSourceFixture, unexpectedText } from "../../tests/fixtures/sources/load";
 import type { HttpClient } from "./http";
 import { createRemotiveSource, parseRemotiveFeed, remotiveUrl } from "./remotive";
 
@@ -45,6 +45,7 @@ describe("createRemotiveSource", () => {
   it("requests the software category under Remotive's refetch floor", async () => {
     const calls: { url: string; options: unknown }[] = [];
     const http: HttpClient = {
+      getText: unexpectedText,
       async getJson(url, options) {
         calls.push({ url, options });
         return { body: loadSourceFixture("remotive-feed"), fromCache: false };
@@ -63,6 +64,7 @@ describe("createRemotiveSource", () => {
 
   it("reports a failed request instead of throwing", async () => {
     const http: HttpClient = {
+      getText: unexpectedText,
       async getJson() {
         throw new Error("HTTP 503");
       },

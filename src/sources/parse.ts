@@ -66,3 +66,66 @@ export function joinNonEmpty(values: readonly (string | null | undefined)[], sep
   const kept = values.map((value) => value?.trim()).filter((value): value is string => Boolean(value));
   return kept.length > 0 ? [...new Set(kept)].join(separator) : null;
 }
+
+/** Epoch seconds (Himalayas, Remote OK) as a Date. */
+export function parseEpochSeconds(value: number | string | null | undefined): Date | null {
+  const seconds = typeof value === "string" ? Number(value) : value;
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return null;
+  return new Date(seconds * 1000);
+}
+
+/** "120,000–150,000 USD (annual)"; null when no amount is stated. Zero means "not stated" on some boards. */
+export function formatSalaryRange(
+  min: number | string | null | undefined,
+  max: number | string | null | undefined,
+  currency?: string | null,
+  period?: string | null,
+): string | null {
+  const amounts = [min, max]
+    .map((value) => (value === null || value === undefined || value === "" ? null : Number(value)))
+    .filter((value): value is number => value !== null && Number.isFinite(value) && value > 0);
+  if (amounts.length === 0) return null;
+  const range = [...new Set(amounts)].map((value) => value.toLocaleString("en-US")).join("–");
+  return [range, currency?.trim(), period?.trim() ? `(${period.trim()})` : null].filter(Boolean).join(" ");
+}
+
+/**
+ * A country list as short text. Long lists ("open to 140 countries") are summarized,
+ * but say whether they include the country we care about.
+ */
+export function summarizeCountries(countries: readonly string[], highlight: string, maxListed = 8): string {
+  if (countries.length === 0) return "Worldwide";
+  if (countries.length <= maxListed) return countries.join(", ");
+  const included = countries.some((country) => country.toLowerCase() === highlight.toLowerCase());
+  return `${countries.length} countries${included ? `, including ${highlight}` : `, not including ${highlight}`}`;
+}
+
+/** UTC offsets where candidates must be located, as a readable range. */
+export function formatUtcOffsets(offsets: readonly number[]): string | null {
+  if (offsets.length === 0) return null;
+  const sorted = [...offsets].sort((a, b) => a - b);
+  const label = (offset: number) => `UTC${offset >= 0 ? "+" : "−"}${Math.abs(offset)}`;
+  const first = sorted[0] as number;
+  const last = sorted[sorted.length - 1] as number;
+  return first === last ? label(first) : `${label(first)} to ${label(last)}`;
+}
+
+/*
+ * Undo text that was UTF-8, decoded as Latin-1 and encoded again: "’" arrives as "â" plus
+ * two C1 control characters. Remote OK's API serves its text like this. Only runs that form
+ * a valid UTF-8 byte sequence are decoded back, and only in text that contains C1 controls
+ * (which never appear in real prose), so clean text passes through unchanged.
+ */
+const MOJIBAKE_RUN = /[Â-ß][\u0080-¿]|[à-ï][\u0080-¿]{2}|[ð-ô][\u0080-¿]{3}/g;
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+
+export function repairMojibake(text: string): string {
+  if (!/[\u0080-\u009f]/.test(text)) return text;
+  return text.replace(MOJIBAKE_RUN, (run) => {
+    try {
+      return strictUtf8.decode(Uint8Array.from(run, (char) => char.charCodeAt(0)));
+    } catch {
+      return run;
+    }
+  });
+}

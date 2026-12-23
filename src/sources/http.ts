@@ -9,6 +9,8 @@ import { HTTP_SETTINGS, SOURCE_USER_AGENT } from "@config/sources";
  */
 export interface HttpClient {
   getJson(url: string, options: GetJsonOptions): Promise<JsonResponse>;
+  /** For RSS and other non-JSON feeds: the body as text. */
+  getText(url: string, options: GetJsonOptions): Promise<TextResponse>;
 }
 
 export interface GetJsonOptions {
@@ -18,10 +20,17 @@ export interface GetJsonOptions {
   ttlMs: number;
   /** A floor between real requests that `fresh` cannot skip (a provider's stated limit). */
   minRefetchMs?: number;
+  /** Extra request headers, e.g. an optional API key. Never part of the cache key. */
+  headers?: Record<string, string>;
 }
 
 export interface JsonResponse {
   body: unknown;
+  fromCache: boolean;
+}
+
+export interface TextResponse {
+  body: string;
   fromCache: boolean;
 }
 
@@ -94,12 +103,16 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
     | { ok: true; body: unknown }
     | { ok: false; error: SourceHttpError; retryable: boolean; retryAfterMs: number | null };
 
-  async function attemptOnce(url: string): Promise<Attempt> {
+  async function attemptOnce(url: string, format: "json" | "text", extraHeaders: Record<string, string>): Promise<Attempt> {
     const failed = (message: string, status: number | null, retryable: boolean, retryAfterMs: number | null = null) =>
       ({ ok: false, error: new SourceHttpError(message, url, status), retryable, retryAfterMs }) as const;
     try {
       const response = await fetchFn(url, {
-        headers: { "User-Agent": userAgent, Accept: "application/json" },
+        headers: {
+          ...extraHeaders,
+          "User-Agent": userAgent,
+          Accept: format === "json" ? "application/json" : "application/rss+xml, application/xml, text/xml, */*",
+        },
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!response.ok) {
@@ -108,7 +121,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
         return failed(`HTTP ${response.status}`, response.status, RETRYABLE_STATUS.has(response.status), retryAfter);
       }
       try {
-        return { ok: true, body: await response.json() };
+        return { ok: true, body: format === "json" ? await response.json() : await response.text() };
       } catch (error) {
         // A body that is not JSON will not become JSON on retry; a dropped connection might.
         if (error instanceof SyntaxError) return failed("Response is not valid JSON", response.status, false);
@@ -120,11 +133,11 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
     }
   }
 
-  async function request(url: string): Promise<unknown> {
+  async function request(url: string, format: "json" | "text", headers: Record<string, string>): Promise<unknown> {
     const host = new URL(url).host;
     for (let attempt = 0; ; attempt += 1) {
       await waitForSlot(host);
-      const result = await attemptOnce(url);
+      const result = await attemptOnce(url, format, headers);
       if (result.ok) return result.body;
       if (!result.retryable || attempt >= maxRetries) throw result.error;
       const backoff = backoffBaseMs * 2 ** attempt + Math.floor(random() * 250);
@@ -132,17 +145,24 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
     }
   }
 
+  async function get(url: string, format: "json" | "text", { cacheKey, ttlMs, minRefetchMs = 0, headers = {} }: GetJsonOptions) {
+    const cached = cache ? await cache.get(cacheKey) : null;
+    if (cached) {
+      const age = now() - cached.fetchedAt;
+      const reusable = age < minRefetchMs || (!options.fresh && age < ttlMs);
+      if (reusable) return { body: cached.body, fromCache: true };
+    }
+    const body = await request(url, format, headers);
+    await cache?.set(cacheKey, { url, fetchedAt: now(), body });
+    return { body, fromCache: false };
+  }
+
   return {
-    async getJson(url, { cacheKey, ttlMs, minRefetchMs = 0 }) {
-      const cached = cache ? await cache.get(cacheKey) : null;
-      if (cached) {
-        const age = now() - cached.fetchedAt;
-        const reusable = age < minRefetchMs || (!options.fresh && age < ttlMs);
-        if (reusable) return { body: cached.body, fromCache: true };
-      }
-      const body = await request(url);
-      await cache?.set(cacheKey, { url, fetchedAt: now(), body });
-      return { body, fromCache: false };
+    getJson: (url, getOptions) => get(url, "json", getOptions),
+    async getText(url, getOptions) {
+      const { body, fromCache } = await get(url, "text", getOptions);
+      if (typeof body !== "string") throw new SourceHttpError("Cached response is not text", url, null);
+      return { body, fromCache };
     },
   };
 }

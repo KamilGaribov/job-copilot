@@ -1,0 +1,58 @@
+{
+  "comments": "21/08/2026: Cursor pagination is now available (shortened for the fixture).",
+  "updatedAt": 1798031099,
+  "offset": 0,
+  "limit": 20,
+  "totalCount": 540,
+  "jobs": [
+    {
+      "title": "Senior Full-Stack Engineer",
+      "excerpt": "Own product features end to end.",
+      "companyName": "Orbit Example",
+      "companySlug": "orbit-example",
+      "companyLogo": "https://cdn-images.himalayas.app/example",
+      "employmentType": "Full Time",
+      "minSalary": 90000,
+      "maxSalary": 120000,
+      "salaryPeriod": "annual",
+      "seniority": ["Senior"],
+      "currency": "USD",
+      "locationRestrictions": [],
+      "timezoneRestrictions": [-11, -10, -9.5, -5, 0, 1, 2, 3, 4, 5, 5.5, 14],
+      "categories": ["Full-Stack-Engineer"],
+      "parentCategories": ["Developer"],
+      "description": "<p>Own product features end to end.</p><ul><li>TypeScript</li><li>Next.js</li></ul>",
+      "pubDate": 1798010571,
+      "expiryDate": 1800519958,
+      "applicationLink": "https://himalayas.app/companies/orbit-example/jobs/senior-full-stack-engineer",
+      "guid": "https://himalayas.app/companies/orbit-example/jobs/senior-full-stack-engineer"
+    },
+    {
+      "title": "AI Product Engineer (Contract)",
+      "excerpt": "Build LLM features.",
+      "companyName": "Quiet Labs",
+      "companySlug": "quiet-labs",
+      "employmentType": "Contractor",
+      "minSalary": 45,
+      "maxSalary": 60,
+      "salaryPeriod": "hourly",
+      "seniority": ["Mid-level", "Senior"],
+      "currency": "EUR",
+      "locationRestrictions": ["Armenia", "Azerbaijan", "Bulgaria", "Cyprus", "Estonia", "Georgia", "Germany", "Poland", "Portugal", "Romania", "Serbia", "Turkey"],
+      "timezoneRestrictions": [4, 0, 1, 2, 3],
+      "categories": [],
+      "parentCategories": ["Developer"],
+      "description": "<p>Build LLM features with RAG &amp; evals.</p>",
+      "pubDate": 1797900000,
+      "expiryDate": null,
+      "applicationLink": "https://himalayas.app/companies/quiet-labs/jobs/ai-product-engineer",
+      "guid": "https://himalayas.app/companies/quiet-labs/jobs/ai-product-engineer"
+    },
+    {
+      "title": "Missing apply link",
+      "companyName": "Broken Co",
+      "guid": "https://himalayas.app/companies/broken-co/jobs/missing",
+      "pubDate": 1797900000
+    }
+  ]
+}

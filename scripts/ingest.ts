@@ -9,6 +9,7 @@
 import { parseArgs } from "node:util";
 import { INGEST_SOURCES, type IngestSource } from "@config/sources";
 import { closeDb, getDb } from "@/db/client";
+import { getEnv } from "@/env";
 import { ingestJobs } from "@/pipeline/ingest";
 import { createFileCache, createHttpClient, createSources, type SourceRun } from "@/sources";
 
@@ -57,7 +58,7 @@ function report(run: SourceRun): void {
 }
 
 const started = Date.now();
-const sources = createSources();
+const sources = createSources({ himalayasApiKey: getEnv().HIMALAYAS_API_KEY });
 const http = createHttpClient({ cache: createFileCache(), fresh: values.fresh });
 const names = selectedSources();
 console.log(`Ingest: ${names.join(", ")}${values.fresh ? " (fresh)" : ""}${values["dry-run"] ? " (dry run)" : ""}\n`);
