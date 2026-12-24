@@ -756,3 +756,83 @@ Not on that alone. Choosing the thresholds on the same 30 labels I measure them 
 
 **Q3. Your pipeline has a cheap embedding stage before an expensive LLM stage. How do you evaluate the cheap stage?**
 By recall at the cut-off, not by precision or by how well its ranking correlates with the judge. The expensive stage removes false positives, so letting some bad jobs through costs a few cents. A good job ranked below the cut is never seen again, and nothing downstream reports it as a miss. So I label some jobs from below the cut as well, then measure what share of the jobs I labeled good land in the top N. If recall is low, I change what gets embedded, the ranking formula or N, and re-measure. The general point: in a two-stage system, measure each stage on the error it alone can make.
+
+## Milestone 8: Architecture, deployment and the portfolio README
+
+Milestone 8 turns a working tool into something another engineer can read, run and deploy in an afternoon. The README now leads with a screenshot, two architecture diagrams, the design decisions, eval results and cost per 100 jobs, then how to run and deploy it. Two code changes came out of writing the deploy notes honestly: a password gate for deployments (`src/proxy.ts`), and scripts that run without a `.env` file. The screenshots cost $0.21 in API calls, for a demo profile scored against real postings.
+
+### 1. Two diagrams, two questions
+
+One diagram cannot answer every question, so the README has two Mermaid diagrams:
+
+- **Data flow** (the pipeline): where does a posting go, which step is code and which is an LLM, which script runs what. It is what an interviewer asks first: "walk me through the system".
+- **Dependencies** (the modules): which code may call which. Pages and scripts call `src/pipeline`; the pipeline calls one small interface per outside service (`src/llm`, `src/embeddings`, `src/db`, `src/sources`). The arrows only point down. That is what makes a provider swap a one-folder change, and it is the question behind "how would you replace Anthropic or OpenAI?".
+
+Mermaid is text in the README, so GitHub renders it, it diffs in pull requests, and it cannot drift from the docs the way an exported image does. Both diagrams were rendered and looked at before committing: Mermaid will happily lay out a correct but unreadable diagram, and the first draft of the module diagram (left to right) was one.
+
+### 2. What changes when it leaves your laptop
+
+Locally, one long-lived Node process talks to one Postgres. On Vercel, each request may run in a fresh function instance, which changes four things:
+
+| Concern | Locally | Deployed |
+| --- | --- | --- |
+| Database connections | One pool of 5 | Many instances × 5 connections: go through the provider's connection pooler (Neon's `-pooler` host, Supabase's port 6543) |
+| Migrations | `pnpm db:migrate` | The **direct** connection string: a transaction-mode pooler gives each transaction whichever server connection is free, so nothing set on a session survives to the next transaction, and migration tools may rely on exactly that |
+| Long work | Scripts run as long as they need | Batch jobs (ingest, process, score) stay on your machine or a scheduled GitHub Action; the deployed app only handles requests (a letter is the longest, 10–25 s) |
+| Configuration | `.env` file | Environment variables in the host's settings; no `ant auth login`, so a real API key |
+
+Smaller things the notes list because they would otherwise surprise someone: Vercel's 4.5 MB request body limit (below the app's 5 MB CV limit), putting the functions in the same region as the database (each page runs several queries), `sslmode=verify-full` because `pg` 8 already treats `require` as `verify-full` and warns about it, and the eval result files, which reach the deployment only through `outputFileTracingIncludes`.
+
+**Config from the environment.** The scripts used `tsx --env-file=.env`, which fails when the file does not exist, so the GitHub Actions snippet in the README would have crashed on its first run. They now use Node's `--env-file-if-exists=.env`: locally the file is read, in CI the real environment variables are used. Variables already set in the shell win over the file in both cases (checked for Node's flag, drizzle-kit's `process.loadEnvFile` and Next.js), which is also how the demo database for the screenshots was used safely: `DATABASE_URL=…/job_copilot_demo pnpm score`.
+
+### 3. A password gate for a single-user app
+
+The app has no accounts by design. Deployed as is, anyone with the URL could read the CV and press buttons that spend API money. Real accounts would mean sign-up, sessions and a user id on every row, for a user count of one. Instead `src/proxy.ts` puts the whole site behind one shared password with HTTP Basic auth:
+
+- **Proxy** is Next.js 16's new name for middleware. It runs before every page, Server Action and route handler (Server Actions are POST requests to a page URL, so they are covered too), and since Next.js 16 it runs on the Node.js runtime by default. The matcher leaves out only build assets (`_next/static`, `_next/image`, the favicon), which hold no data.
+- **Fail closed.** With no `APP_PASSWORD`, the gate lets everything through locally but answers 503 on Vercel (detected by the `VERCEL` variable Vercel sets). Forgetting a variable then produces an error page, not a public CV.
+- **Timing-safe comparison.** `===` on strings can stop at the first different character, so response times could in theory leak how much of a guess was right. The gate hashes both values with SHA-256 and compares the digests with `crypto.timingSafeEqual`: fixed length, constant time.
+- **Basic auth needs HTTPS**, because the password travels base64-encoded, not encrypted. Vercel always serves HTTPS.
+
+The decision logic is a pure function (`gateDecision`) with unit tests; the proxy file only maps its answer to a response. Checked on a production build: 401 without or with a wrong password, 200 with the right one, 200 for static assets, 503 with `VERCEL=1` and no password.
+
+### 4. Screenshots without leaking personal data
+
+A portfolio README is public, and the real app is full of personal data: the CV, score reasons that quote it, letters, and which companies I applied to. The screenshots come from a separate database instead:
+
+1. `createdb job_copilot_demo` in the same Postgres container, then the migrations.
+2. Copy only the public data: `jobs_raw` and `jobs` (postings the public APIs return to anyone), then clear every column derived from my CV or my actions (similarity, scores, opened time, status).
+3. Import the fictional sample CV from the test fixtures ("Alex Morgan"), run `pnpm process` (no LLM calls: nothing new to normalize, only the similarity to the new CV) and `pnpm score --limit 8`, write one letter, and add a few applications with dates that fit each posting's age.
+4. Run a production build against that database and capture each page with headless Chrome; `/costs` and `/evals` come from the real database, because they hold no personal data.
+
+Total: $0.21 (8 scores, one letter in two drafts, one CV extraction). Crops are saved as 256-color PNGs (the UI is almost all gray), 27–114 KB each.
+
+### Where it lives
+
+| File | What |
+| --- | --- |
+| `README.md` | Architecture diagrams, design decisions, eval results, cost per 100 jobs, screenshots, how to run, deploy notes |
+| `docs/screenshots/` | The eight screenshots |
+| `src/proxy.ts` | Password gate: runs before every request, maps the decision to 401 / 503 / pass |
+| `src/lib/basic-auth.ts` | `passwordFromHeader`, `safeEqual` (SHA-256 + `timingSafeEqual`), `gateDecision` (allow / challenge / misconfigured) |
+| `.env.example` | `APP_PASSWORD` |
+| `package.json` | Scripts load `.env` only if it exists |
+
+### Alternatives considered
+
+- *Real accounts (Auth.js, Clerk, Supabase Auth):* needed for more than one user, and the right next step if this became a product. For one user it adds sign-up, sessions and a user id on every table, to protect what one password protects.
+- *The hosting provider's own protection (Vercel Deployment Protection):* works without code, but what it covers depends on the plan, and the app would silently be public on another host. The gate in the app works anywhere, and can sit behind the provider's protection too.
+- *Running the pipeline on Vercel Cron:* one platform for everything, but the scripts run for minutes, keep a file cache for polite fetching, and are easiest to watch in a terminal. A scheduled GitHub Action runs the same `pnpm` commands unchanged.
+- *Screenshots of the real data with names blurred:* faster, but blurring misses things (a reason that quotes a former employer, a company name in the tracker). A fictional profile leaks nothing and shows the same features.
+- *A seed script with hand-written fake scores and letters:* free and reproducible, but the screenshots would show text no model wrote. Running the real pipeline on a fictional CV shows real output for $0.21.
+
+### Interview questions
+
+**Q1. How would you deploy this app, and what changes compared to running it locally?**
+Split request-response work from batch work. The Next.js app goes to Vercel; Postgres with pgvector to Neon or Supabase; the ingest, process and score scripts stay on my machine or a scheduled GitHub Action, because they run for minutes and keep a fetch cache. Serverless changes the database side most: many short-lived instances each open connections, so the app uses the provider's transaction pooler, while migrations use the direct connection because transaction pooling breaks the session state migration tools rely on. Configuration moves from a `.env` file to environment variables (the scripts accept both), the functions go in the database's region, and I check platform limits against the app's own: a 4.5 MB request body against a 5 MB upload limit, function duration against the slowest request, a 10–25 s cover letter.
+
+**Q2. Your app has no authentication. How do you deploy it safely, and what would multi-user take?**
+One shared password, enforced in Next.js's proxy before every page, Server Action and route handler, with HTTP Basic auth over HTTPS. Two details matter more than the mechanism. It fails closed: on Vercel a missing password returns 503 instead of an open site. And the comparison is timing-safe: hash both sides, then `timingSafeEqual`. For several users I would add real accounts with an auth library, a `user_id` on every user-owned table (profile, scores, applications, calls), queries scoped by user, ideally enforced with Postgres row-level security so a missed `where` cannot leak data, and per-user spend limits, since each user's actions cost money.
+
+**Q3. What are the weakest parts of this system today?**
+Three are measurable, which is the point of having evals. The scoring eval has no labels yet, so the 70/50 thresholds and the code-scored hours and pay are untested against my own judgment. The extraction eval scores 100%, which means its cases are too easy to catch a regression; it needs harder ones from real failures. And the prefilter correlated weakly with the judge (0.17) on the first scored jobs, so its recall at the top 40 is the first number I would look at once labels exist. Beyond those: normalization does not use prompt caching or the Batch API yet (7% of the cost, so it waits), and Djinni's limits for candidates in Azerbaijan never appear in postings, so those jobs pass as unknown.

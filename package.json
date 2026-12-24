@@ -17,13 +17,13 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "profile:import": "tsx --env-file=.env scripts/import-cv.ts",
-    "ingest": "tsx --env-file=.env scripts/ingest.ts",
-    "process": "tsx --env-file=.env scripts/process.ts",
-    "score": "tsx --env-file=.env scripts/score.ts",
-    "eval:label": "tsx --env-file=.env scripts/eval-label.ts",
-    "eval:score": "tsx --env-file=.env scripts/eval-score.ts",
-    "eval:extract": "tsx --env-file=.env scripts/eval-extract.ts"
+    "profile:import": "tsx --env-file-if-exists=.env scripts/import-cv.ts",
+    "ingest": "tsx --env-file-if-exists=.env scripts/ingest.ts",
+    "process": "tsx --env-file-if-exists=.env scripts/process.ts",
+    "score": "tsx --env-file-if-exists=.env scripts/score.ts",
+    "eval:label": "tsx --env-file-if-exists=.env scripts/eval-label.ts",
+    "eval:score": "tsx --env-file-if-exists=.env scripts/eval-score.ts",
+    "eval:extract": "tsx --env-file-if-exists=.env scripts/eval-extract.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
