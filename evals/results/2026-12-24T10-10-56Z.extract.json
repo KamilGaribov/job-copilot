@@ -1,0 +1,212 @@
+{
+  "kind": "extract",
+  "createdAt": "2026-12-24T10:10:56.969Z",
+  "promptVersion": "job-normalize.v1",
+  "requestedModel": "claude-haiku-5-5",
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "cases": 10,
+  "overall": {
+    "correct": 116,
+    "total": 116,
+    "accuracy": 1
+  },
+  "fields": [
+    {
+      "field": "title",
+      "correct": 3,
+      "total": 3,
+      "accuracy": 1
+    },
+    {
+      "field": "company",
+      "correct": 2,
+      "total": 2,
+      "accuracy": 1
+    },
+    {
+      "field": "seniority",
+      "correct": 10,
+      "total": 10,
+      "accuracy": 1
+    },
+    {
+      "field": "remote",
+      "correct": 10,
+      "total": 10,
+      "accuracy": 1
+    },
+    {
+      "field": "locationRestrictions",
+      "correct": 3,
+      "total": 3,
+      "accuracy": 1
+    },
+    {
+      "field": "allowedRegions",
+      "correct": 7,
+      "total": 7,
+      "accuracy": 1
+    },
+    {
+      "field": "allowedCountries",
+      "correct": 4,
+      "total": 4,
+      "accuracy": 1
+    },
+    {
+      "field": "timezoneConstraint",
+      "correct": 2,
+      "total": 2,
+      "accuracy": 1
+    },
+    {
+      "field": "workingHours.kind",
+      "correct": 8,
+      "total": 8,
+      "accuracy": 1
+    },
+    {
+      "field": "workingHours.start",
+      "correct": 4,
+      "total": 4,
+      "accuracy": 1
+    },
+    {
+      "field": "workingHours.end",
+      "correct": 4,
+      "total": 4,
+      "accuracy": 1
+    },
+    {
+      "field": "workingHours.overlapHours",
+      "correct": 2,
+      "total": 2,
+      "accuracy": 1
+    },
+    {
+      "field": "candidateTimeZones.minUtcOffset",
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1
+    },
+    {
+      "field": "candidateTimeZones.maxUtcOffset",
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1
+    },
+    {
+      "field": "employmentType",
+      "correct": 7,
+      "total": 7,
+      "accuracy": 1
+    },
+    {
+      "field": "salaryMin",
+      "correct": 10,
+      "total": 10,
+      "accuracy": 1
+    },
+    {
+      "field": "salaryMax",
+      "correct": 10,
+      "total": 10,
+      "accuracy": 1
+    },
+    {
+      "field": "salaryCurrency",
+      "correct": 9,
+      "total": 9,
+      "accuracy": 1
+    },
+    {
+      "field": "salaryPeriod",
+      "correct": 7,
+      "total": 7,
+      "accuracy": 1
+    },
+    {
+      "field": "mustHaveSkills",
+      "correct": 8,
+      "total": 8,
+      "accuracy": 1
+    },
+    {
+      "field": "aiRelated",
+      "correct": 4,
+      "total": 4,
+      "accuracy": 1
+    }
+  ],
+  "skillsF1Mean": 1,
+  "perCase": [
+    {
+      "id": "01-us-only-yearly-usd",
+      "correct": 14,
+      "total": 14,
+      "mismatches": []
+    },
+    {
+      "id": "02-eu-day-rate-cet-range",
+      "correct": 14,
+      "total": 14,
+      "mismatches": []
+    },
+    {
+      "id": "03-worldwide-async-ai-staff",
+      "correct": 11,
+      "total": 11,
+      "mismatches": []
+    },
+    {
+      "id": "04-hybrid-warsaw-pln-b2b",
+      "correct": 11,
+      "total": 11,
+      "mismatches": []
+    },
+    {
+      "id": "05-junior-onsite",
+      "correct": 7,
+      "total": 7,
+      "mismatches": []
+    },
+    {
+      "id": "06-overlap-us-eastern-part-time",
+      "correct": 14,
+      "total": 14,
+      "mismatches": []
+    },
+    {
+      "id": "07-uk-only-fixed-gbp",
+      "correct": 13,
+      "total": 13,
+      "mismatches": []
+    },
+    {
+      "id": "08-recruiter-latam-hourly",
+      "correct": 14,
+      "total": 14,
+      "mismatches": []
+    },
+    {
+      "id": "09-injection-onsite-munich",
+      "correct": 8,
+      "total": 8,
+      "mismatches": []
+    },
+    {
+      "id": "10-india-lpa",
+      "correct": 10,
+      "total": 10,
+      "mismatches": []
+    }
+  ],
+  "cost": {
+    "totalUsd": 0.0028483,
+    "avgUsd": 0.00028482999999999997,
+    "avgLatencyMs": 2319
+  },
+  "errors": []
+}

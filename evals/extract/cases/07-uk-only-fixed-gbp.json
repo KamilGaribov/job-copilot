@@ -1,0 +1,42 @@
+{
+  "id": "07-uk-only-fixed-gbp",
+  "note": "Remote but UK residents only, fixed UK hours, yearly GBP; level from years (4+ → mid).",
+  "input": {
+    "source": "himalayas",
+    "title": "Platform Engineer",
+    "company": "Harbour Health",
+    "location": "United Kingdom",
+    "postedAt": "2026-12-19T10:00:00Z",
+    "sourceFields": {},
+    "description": [
+      "Fully remote, but you must live in the UK and have the right to work here.",
+      "Working hours: 9:00–17:30 UK time, Monday to Friday.",
+      "Salary: £65,000–£80,000 a year.",
+      "You will run our Kubernetes clusters on AWS with Terraform.",
+      "Requirements: Kubernetes, Terraform, AWS, and 4 years in platform or DevOps roles."
+    ]
+  },
+  "expected": {
+    "seniority": "mid",
+    "remote": "full",
+    "locationRestrictions": true,
+    "allowedRegions": [
+      "uk"
+    ],
+    "allowedCountries": [
+      "GB"
+    ],
+    "workingHours.kind": "fixed",
+    "workingHours.start": "09:00",
+    "workingHours.end": "17:30",
+    "salaryMin": 65000,
+    "salaryMax": 80000,
+    "salaryCurrency": "GBP",
+    "salaryPeriod": "year",
+    "mustHaveSkills": [
+      "Kubernetes",
+      "Terraform",
+      "AWS"
+    ]
+  }
+}

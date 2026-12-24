@@ -2,7 +2,7 @@
 
 A personal, AI-assisted job search tool. It collects remote job postings from public APIs, normalizes them with an LLM, filters and ranks them against my CV, and drafts tailored cover letters that cite only facts from that CV. **I review and submit every application myself.** Nothing is auto-applied and no site is scraped.
 
-> Status: **Milestone 6 of 8 (grounded cover letters with citation checks, the `/tracker` page and follow-ups)**. Sections marked _(coming)_ are filled in as milestones land.
+> Status: **Milestone 7 of 8 (evals for scoring and extraction, the `/costs` and `/evals` pages)**. Sections marked _(coming)_ are filled in as milestones land.
 
 ## Core loop
 
@@ -51,7 +51,7 @@ pnpm process                # pre-screen, normalize with Haiku, hard filters, em
 pnpm score                  # score the 40 best-ranked jobs with Opus (~$0.80), then open /jobs
 ```
 
-Then, per job on `/jobs/[id]`: read the score, write a cover letter if you want one (~$0.05), open the posting and apply there. The job moves to Applied in `/tracker`, with a follow-up reminder a week later.
+Then, per job on `/jobs/[id]`: read the score, write a cover letter if you want one (~$0.05), open the posting and apply there. The job moves to Applied in `/tracker`, with a follow-up reminder a week later. The dashboard shows the strong matches scored today, the follow-ups due and this week's spend.
 
 ## Scripts
 
@@ -67,17 +67,19 @@ Then, per job on `/jobs/[id]`: read the score, write a cover letter if you want 
 | `pnpm db:generate` / `db:migrate` / `db:studio` | Drizzle migrations and browser |
 | `pnpm process` | Raw postings → pre-screen (code) → normalize (LLM, only new or changed postings) → hard filters (code) → embed passed jobs and refresh their similarity to the CV. Flags: `--dry-run` (funnel and estimated cost, no calls), `--limit 20`, `--filters-only` (re-run filters after editing `config/filters.ts`), `--renormalize` (redo jobs from an older prompt version), `--concurrency 4`, `--max-cost 2` (allow a run above the $1 limit) |
 | `pnpm score` | Score the top 40 unscored jobs by prefilter rank (LLM judgment + points added in code). Flags: `--dry-run` (the list and estimated cost), `--limit 10`, `--job 123` (one job, repeatable), `--rescore` (after a CV or prompt change), `--recompute` (re-add stored scores after editing `config/scoring.ts`, free), `--model claude-sonnet-5-5`, `--concurrency 3`, `--max-cost 2` (allow a run above the $1 limit) |
-| `pnpm eval:*` | _(coming in Milestone 7)_ |
+| `pnpm eval:label` | Label real jobs strong / possible / weak in the terminal, one at a time, for the scoring eval (free; the app's score is not shown). Picks 30 jobs spread over the scorer's verdicts and the unscored ones, resumes where you stopped, saves each label to `evals/score/dataset.jsonl` at once. Flags: `--target 40` |
+| `pnpm eval:score` | Run the current scoring prompt on your labeled jobs: accuracy, confusion matrix, Spearman, strong/weak mix-ups, a threshold check, prefilter recall, cost and latency. Saves `evals/results/<time>.score.json`; the app's scores are not changed. About $0.02 per job with Opus. Flags: `--dry-run`, `--model claude-sonnet-5-5`, `--limit 5`, `--concurrency 3`, `--max-cost 2` |
+| `pnpm eval:extract` | Run job normalization on the hand-checked postings in `evals/extract/cases/` and compare field by field. Saves `evals/results/<time>.extract.json`. Well under a cent with Haiku. Flags: `--model claude-opus-5-5` |
 
-**Spend limit.** `pnpm process` and `pnpm score` estimate their cost before the first LLM call and stop if the estimate is above `RUN_BUDGET_USD` in `config/budget.ts` ($1 per run). During a run they stop starting new calls once spent plus in-flight estimates would pass the limit. `--max-cost N` raises the limit for one run. This guards against mistakes in one run; a monthly spend limit in the Anthropic and OpenAI consoles is the hard cap.
+**Spend limit.** `pnpm process`, `pnpm score` and `pnpm eval:score` estimate their cost before the first LLM call and stop if the estimate is above `RUN_BUDGET_USD` in `config/budget.ts` ($1 per run). During a run they stop starting new calls once spent plus in-flight estimates would pass the limit. `--max-cost N` raises the limit for one run. This guards against mistakes in one run; a monthly spend limit in the Anthropic and OpenAI consoles is the hard cap.
 
 ## Project structure
 
 ```
 config/        model routing, prices, spend limit, embeddings, job sources and company boards, filter rules, scoring rubric, cover letter and follow-up rules
 drizzle/       SQL migrations (0000 enables pgvector)
-evals/         eval datasets and results (coming)
-scripts/       CLI entry points (profile:import, ingest, process, score; evals coming)
+evals/         score/dataset.jsonl (your labels), extract/cases/ (hand-checked postings), results/ (one JSON file per eval run)
+scripts/       CLI entry points (profile:import, ingest, process, score, eval:label, eval:score, eval:extract)
 tests/fixtures/ fictional test data (sample CV PDF, source API responses, job postings incl. an injection attack)
 src/app/       Next.js routes
 src/db/        Drizzle schema, client, queries
@@ -89,7 +91,7 @@ src/schemas/   Zod schemas shared by prompts, DB and UI
 src/pdf/       PDF → text (unpdf)
 src/sources/   one adapter per job source (JSON APIs and RSS feeds), HTML → text, polite HTTP client with cache
 src/pipeline/  orchestration: CV import, ingest and dedupe, pre-screen, normalization, hard filters, time zones, pasted jobs, prefilter, scoring, spend guard, cover letters
-src/evals/     (coming)
+src/evals/     metrics (confusion matrix, Spearman, threshold sweep, prefilter recall), labeling queue, label dataset, eval runners and result files
 ```
 
 ## Job sources and attribution
@@ -165,8 +167,42 @@ What code cannot check is a claim with no number that cites the wrong item, or n
 
 ## Design decisions _(coming)_
 
-## Eval results _(coming in Milestone 7)_
+## Eval results
 
-## Cost per 100 jobs _(coming in Milestone 7)_
+Two LLM steps decide what you see, so each has an eval with known answers. Every run is saved as one JSON file in `evals/results/` (prompt version, model, metrics, cost; no CV text and no model reasons), and `/evals` shows the latest run of each kind with its history, so a prompt or model change can be compared with the run before it.
+
+**Extraction (`pnpm eval:extract`).** 10 hand-written postings in `evals/extract/cases/`, each with the values a careful reader would extract: 116 checked fields. Each field has its own rule: exact match for enums and numbers, case- and space-insensitive for title and company, stated or not for free-text restrictions (their wording varies), set equality for regions and countries, F1 ≥ 0.75 for must-have skills ("Node.js", "node js" and "NodeJS" count as one skill). The cases are written to probe the mistakes that would break the filters: a US-only role with "team spread across US time zones", "CET ± 2 hours" as a UTC range, a hybrid Warsaw role, an on-site junior role at a "remote-friendly company", a recruiter post with no company name, core hours in EST, an injection attempt, a salary in INR "LPA" next to a bonus percentage.
+
+| Run | Model | Fields correct | Skills F1 | Cost | Latency |
+| --- | --- | --- | --- | --- | --- |
+| 24 Dec 2026 | `claude-haiku-5-5` | 116 / 116 (100%) | 1.00 | $0.0028 | 2.3 s per case |
+
+A perfect score supports keeping extraction on Haiku (40 times cheaper than Opus per token), and it also says the set is too easy to catch a regression. The cases are fictional on purpose: real postings belong to the companies that wrote them and should not be committed to a public repo. When a real posting is normalized wrong, it becomes a new case, rewritten in its own words.
+
+**Scoring (`pnpm eval:label`, then `pnpm eval:score`).** The scorer is an LLM-as-judge, so it is checked against my own labels on 30 real ingested jobs. `eval:label` picks them stratified by the scorer's verdict (6 strong, 8 possible, 8 weak) plus jobs that were never scored (mostly below the prefilter cut), so every class and the prefilter's possible misses are in the sample. The app's score is not shown while labeling, so the label is not anchored to it. `eval:score` re-scores those jobs and reports:
+
+- accuracy and a confusion matrix of verdict against label, with per-class precision and recall;
+- Spearman correlation between the score and the label (strong 2, possible 1, weak 0): does a higher score mean a better job, independent of the thresholds;
+- strong/weak mix-ups, the costly errors: a strong job hidden as weak, or a weak one shown as strong;
+- a threshold check: the strong/possible cut-offs that would fit these labels best, flagged as in-sample, so 30 labels suggest a change but do not decide it;
+- prefilter recall: how many jobs labeled strong or possible rank in the top 40 that `pnpm score` reads, the check that the cheap embedding stage is not dropping good jobs before the expensive one sees them;
+- total cost and average latency.
+
+_Results: pending my labels (30 jobs, about half an hour)._
+
+## Cost per 100 jobs
+
+From the `llm_calls` log of the real runs so far, about 500 calls (eval runs left out). `/costs` shows the same numbers live, with spend per day, per task and per model.
+
+| Step | Per job | Per 100 postings |
+| --- | --- | --- |
+| Ingest, pre-screen, hard filters | code | $0 |
+| Normalize each posting that passes the pre-screen (Haiku) | $0.00089 | $0.089 |
+| Embed the 60% that pass the hard filters (OpenAI) | < $0.00001 | $0.0001 |
+| Score those 60% (Opus, 73% of input tokens read from the prompt cache) | $0.021 | $1.26 |
+| **Whole pipeline, if every passed job is scored** | | **$1.35** |
+| A cover letter, only when you ask for one (Opus) | $0.048 | |
+
+Scoring is 93% of the cost, which is why it runs last, on the 40 best-ranked jobs per run ($0.84), and why the prefilter's recall matters. The next lever is the scoring model: `pnpm eval:score --model claude-sonnet-5-5` measures whether Sonnet (half Opus's price) agrees with the labels as well, before `LLM_MODEL_JOB_SCORE` is changed. Not in the log: `pnpm test:live`, whose calls are recorded in memory only (a few cents per run).
 
 ## Deploy notes _(coming in Milestone 8)_

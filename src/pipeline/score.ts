@@ -254,6 +254,7 @@ export interface JobScoreResult extends ReturnType<typeof assembleScore> {
   model: string;
   promptVersion: string;
   costUsd: number;
+  latencyMs: number;
   llmCallId: number | null;
   cacheReadTokens: number;
 }
@@ -272,6 +273,7 @@ export async function judgeJob(
     model: result.servedModel,
     promptVersion: JOB_SCORE_PROMPT_VERSION,
     costUsd: result.costUsd,
+    latencyMs: result.latencyMs,
     llmCallId: result.llmCallId,
     cacheReadTokens: result.usage.cacheReadTokens,
   };

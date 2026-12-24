@@ -646,3 +646,113 @@ A plain retry samples the same distribution again and often repeats the same mis
 
 **Q3. Your follow-up dates: why compute "today" in the database, in a named time zone?**
 A follow-up date is a calendar day for the user ("31 December in Baku"), not a UTC instant, so it is stored as a `date` and compared with `(now() at time zone 'Asia/Baku')::date`. Doing it in SQL gives one clock for every query, makes "due" filterable and sortable in the database, and keeps rendering pure: React components that read `Date.now()` can render differently on the server and the client. Near midnight, a server in UTC would otherwise show a follow-up as due a day late or early.
+
+## Milestone 7: Evals and cost observability
+
+Milestone 7 puts numbers on the two questions every LLM feature gets asked: how good is it, and what does it cost? It adds an eval for each LLM step that decides what I see (job extraction and job scoring), the `/evals` and `/costs` pages, and a "today" strip on the dashboard. First results (2026-12-24): extraction 116 of 116 fields correct on Claude Haiku 5.5 for $0.0028; the pipeline costs about $1.35 per 100 postings, 93% of it scoring; the scoring eval waits for my 30 labels.
+
+### 1. Why evals: prompts are code without a compiler
+
+Changing a prompt, a model or a threshold changes behavior the way a code change does, but no type checker or unit test notices when the scorer starts calling weak jobs strong. An eval is the test suite for that: a fixed set of inputs with known answers, run before and after a change, with the result saved so the two runs can be compared.
+
+The two steps need different kinds of eval:
+
+| Step | Is there a right answer? | Eval |
+| --- | --- | --- |
+| Extraction (`job_normalize`) | Yes: the posting either says "US only" or it does not | Hand-checked expected values, field-level accuracy |
+| Scoring (`job_score`) | No: "is this a good job for me" is judgment | Agreement with my own labels |
+
+Every run writes one JSON file to `evals/results/` (`<time>.score.json` or `<time>.extract.json`) with the prompt version, the model, the metrics, the cost and one row per case, validated by a Zod schema when written and when read. Files rather than a table: they diff in git next to the prompt change that caused them, and they survive a database reset. They hold no CV text and no model reasons, so they are safe to commit.
+
+### 2. Validating an LLM-as-judge against human labels
+
+The scorer is an LLM judging jobs against my CV. Its output looks confident whether it is right or not, so the only real check is to compare it with what I would decide. `pnpm eval:label` shows 30 real ingested jobs in the terminal, one at a time, and I type `s`, `p` or `w` (with an optional note). Three choices make the labels worth having:
+
+- **Stratified, not random.** Strong matches are rare: a random 30 might contain one or two, and recall for "strong" would mean nothing. The queue takes 6 jobs the scorer called strong, 8 possible, 8 weak, and fills the rest with jobs that were never scored, mostly ranked below the prefilter cut (the prefilter's possible misses, see section 4). The order comes from a hash of the job id, so the queue is the same every time and resumes where I stopped.
+- **Blind.** The app's score and verdict are not shown while labeling. Seeing "82, strong" first would pull my label toward it (anchoring), and the eval would measure the scorer's agreement with itself.
+- **Pinned to the text.** Each label stores a SHA-256 of the description it was given for. If the posting changes later, the eval flags the row ("changed since labeled") instead of silently comparing the scorer's view of the new text with my label of the old one. The file is append-only JSONL: one label per line, the latest line per job wins, and undo removes the last line.
+
+`pnpm eval:score` re-scores the labeled jobs with the current prompt and model, without touching the app's stored scores, and reports:
+
+- **Accuracy and a confusion matrix** (my label × its verdict), with precision and recall per class. The matrix shows *which* mistakes it makes: calling possible jobs strong is a different problem from missing strong ones.
+- **Strong/weak mix-ups**, the costly errors: a job I would apply to today, hidden as weak, or a weak one at the top of my list. Off-by-one errors between neighbors are much cheaper.
+- **Spearman correlation** between the 0–100 score and my label (weak 0, possible 1, strong 2). Accuracy depends on where the thresholds sit; Spearman asks the threshold-free question: do higher scores go with better jobs? It is Pearson correlation on ranks, and with only three label values there are many ties, so tied values share the average of their ranks.
+- **Cost and latency**, so a cheaper model can be compared on quality and price at once (`--model claude-sonnet-5-5`).
+
+### 3. Tuning thresholds without fooling yourself
+
+The verdict comes from two cut-offs (strong ≥ 70, possible ≥ 50). The eval tries every pair on a 5-point grid and reports the pair that would fit my labels best, preferring the smallest change when several tie. This is in-sample: the thresholds are tuned on the same 30 labels they are scored on, so the best pair will always look at least as good as the current one, partly by fitting noise. The report says so, and the change is a suggestion: if the same shift shows up again on fresh labels, it is real. The honest version is a held-out split (tune on 20, measure on 10); with 30 labels both halves would be too small, so the warning is the compromise.
+
+### 4. Two-stage retrieval: does the cheap stage lose good jobs?
+
+Scoring is expensive, so it only sees the 40 jobs the embedding prefilter ranks highest per run. That is a two-stage retrieval system, and the first stage's errors are invisible: a good job ranked 80th is never scored, so it never shows up as a mistake anywhere. On the first scored jobs, the Spearman correlation between prefilter rank and the judge's score was only 0.17, which is why this check exists.
+
+The right metric for the first stage is **recall@N**: of the jobs I labeled strong or possible, how many does the prefilter put in its top 40? Precision barely matters there, because the judge filters out the bad ones that get through; a missed good job is gone. The unscored stratum in the labeling queue exists for this: without labels on jobs below the cut, recall could only be measured on jobs the prefilter already let through. If recall is low, the fix is in the prefilter (what gets embedded, the 0.7/0.3 rank formula, a larger N), and the eval measures whether a change helped.
+
+### 5. Extraction eval: field-level accuracy and its rules
+
+`pnpm eval:extract` runs the normalization prompt on 10 hand-written postings and compares 116 expected field values. "Equal" means different things for different fields, so each field has a rule:
+
+| Rule | Fields | Correct when |
+| --- | --- | --- |
+| exact | enums, numbers, hours, time zone offsets | equal |
+| text | title, company | equal ignoring case, spacing and trailing punctuation |
+| stated | location restrictions, time zone constraint | stated or not, as expected (the wording varies too much to compare) |
+| set | allowed regions and countries | same set, any order |
+| skills | must-have skills | F1 ≥ 0.75 after normalizing spellings ("Node.js" = "NodeJS") |
+
+Only the fields a case cares about are checked, so a case about pay does not fail on a debatable seniority. The cases are fictional, for two reasons: real postings belong to the companies that wrote them, and hand-writing lets each case target one mistake that would break a filter (US time zones mentioned in passing, "CET ± 2 h", "remote-friendly company" on an on-site job, core hours in EST, an injection attempt, an INR salary next to a bonus percentage).
+
+Haiku got all 116 right. That supports the routing decision from Milestone 1 (extraction on Haiku, 40 times cheaper than Opus per token), and it also means the set is too easy to catch a regression. An eval that always scores 100% measures nothing; the plan is to turn each real posting that gets normalized wrong into a new case.
+
+### 6. Cost observability
+
+Every call already went through one function that logs it to `llm_calls` (Milestone 1). Milestone 7 reads that log back:
+
+- **Run tags.** Each run tags its calls (`score:<time>`, `eval:score:<time>`), so eval spend shows separately on `/costs` and is left out of the per-job averages.
+- **Unit costs, not just totals.** Average cost per normalized job, per scored job and per letter, and the share of jobs that pass the filters, give a cost per 100 postings: normalize $0.089 + embed $0.0001 + score 60 × $0.021 = $1.35. That number says where to optimize (scoring is 93%) and what a run will cost before it starts.
+- **Cache share.** For `job_score`, 73% of input tokens are read from the prompt cache, at 5% of the input price on Opus. A drop in that number means something broke the cached prefix.
+- **Levers not pulled yet.** Milestone 4 listed prompt caching and the Batch API for normalization. Normalization is $0.089 per 100 postings, 7% of the total, so they wait; when they are tried, the extraction eval checks that quality held.
+- **Days in the user's time zone.** Spend per day is grouped by Baku calendar day with `generate_series`, so days with no calls show as zero instead of disappearing from the chart.
+
+The `/costs` chart follows a few rules: one series, so one color and no legend; a hover and keyboard-focus tooltip on each day; a "Show as a table" view with the same numbers for screen readers. Calls from `pnpm test:live` are not in the log (they use an in-memory logger), and the provider consoles remain the source of truth for the bill.
+
+### 7. Next.js details
+
+- `/evals` reads files, not the database, so it calls `await connection()` first: the result files change between requests, and Cache Components would otherwise prerender them at build time.
+- A deployed server only has the files the bundler traced. `outputFileTracingIncludes` in `next.config.ts` adds `evals/results/**` and the dataset to the `/evals` route. The paths are built from a config constant the bundler cannot follow, so a `/*turbopackIgnore: true*/` comment stops it from tracing the whole project instead.
+
+### Where it lives
+
+| File | What |
+| --- | --- |
+| `config/evals.ts` | File paths, labeling quotas, the skills F1 pass mark |
+| `src/evals/metrics.ts` | `confusionMatrix`, `accuracy`, `offByTwo`, `perClass`, `averageRanks`, `spearman`, `thresholdSweep`, `prefilterRecall` |
+| `src/evals/label.ts`, `scripts/eval-label.ts` | `planLabelQueue` (strata, stable order, resume), `renderLabelCard` (no verdict shown), `parseLabelAnswer` |
+| `src/evals/score-dataset.ts` | `ScoreLabelSchema`, `parseScoreDataset` (latest label wins), `appendLabel`, `removeLastLabel` |
+| `src/evals/score-eval.ts`, `scripts/eval-score.ts` | `runScoreEval` (budget check, no writes to app tables), `buildScoreEvalResult`, `formatScoreEvalReport` |
+| `src/evals/extract-eval.ts`, `scripts/eval-extract.ts`, `evals/extract/cases/` | Field rules, `skillsF1`, `compareCase`, `runExtractEval`, the 10 cases |
+| `src/evals/results.ts` | Result schemas, `writeResult`, `listResults` |
+| `src/db/queries/evals.ts` | Label candidates, label cards, prefilter positions |
+| `src/db/queries/costs.ts` | `getCostTotals`, `getDailySpend`, `getSpendByPurpose`, `getSpendByModel`, `getEvalRunSpend`, `getUnitCosts` |
+| `src/app/costs/`, `src/app/evals/page.tsx`, `src/app/page.tsx` | `/costs` (with `DailySpendChart`), `/evals`, the dashboard's today strip |
+
+### Alternatives considered
+
+- *An LLM labels the scoring set:* fast and cheap, but it measures agreement between two models, not with me. The ground truth for "a good job for me" is my judgment, so the labels are mine.
+- *A random sample:* simpler, but with few strong jobs in the pool it would hold one or two, and per-class metrics would be noise. Stratifying by the scorer's verdict guarantees every class.
+- *Pairwise labels ("which of these two jobs is better?"):* people are more consistent comparing than rating, but it needs many more judgments. Three levels map directly onto the verdicts being tested.
+- *An eval platform (promptfoo, Braintrust, LangSmith):* dataset versioning and dashboards out of the box. The metrics here are few and specific (prefilter recall needs the live database ranking), and a few hundred lines of TypeScript reuse the app's types, LLM wrapper, cost log and spend guard. Worth revisiting with more prompts or a team.
+- *Results in Postgres:* easy to query, but files versioned in git sit next to the prompt change that produced them.
+- *Real postings as extraction cases:* more realistic, but not mine to publish, and they do not target the edge cases on purpose.
+
+### Interview questions
+
+**Q1. You use an LLM as a judge. How do you know its judgments are any good?**
+Compare it with human labels on a sample built for the comparison. I label 30 real jobs blind (the model's score is hidden, so my label is not anchored to it), sampled per verdict class so rare classes like "strong" are present, plus jobs the first stage never sent to the judge. Then I report accuracy and a confusion matrix to see which mistakes it makes, count the costly ones separately (strong called weak or the reverse), and use Spearman correlation between the numeric score and the label to check the ranking independent of thresholds. Each run saves the prompt version, model, metrics and cost, so a prompt or model change is a before/after comparison, not a feeling.
+
+**Q2. The eval says other thresholds would fit your labels better. Do you change them?**
+Not on that alone. Choosing the thresholds on the same 30 labels I measure them on is in-sample tuning: the best pair always looks at least as good as the current one, partly by fitting noise. I treat it as a hypothesis and confirm it on new labels, or with a held-out split once there are enough labels to make both halves meaningful. A related habit: look at Spearman too. If the ranking is good and only the cut-offs are off, moving thresholds is cheap and safe; if the ranking itself is poor, no threshold fixes it and the prompt needs work.
+
+**Q3. Your pipeline has a cheap embedding stage before an expensive LLM stage. How do you evaluate the cheap stage?**
+By recall at the cut-off, not by precision or by how well its ranking correlates with the judge. The expensive stage removes false positives, so letting some bad jobs through costs a few cents. A good job ranked below the cut is never seen again, and nothing downstream reports it as a miss. So I label some jobs from below the cut as well, then measure what share of the jobs I labeled good land in the top N. If recall is low, I change what gets embedded, the ranking formula or N, and re-measure. The general point: in a two-stage system, measure each stage on the error it alone can make.

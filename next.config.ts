@@ -12,6 +12,10 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Load unpdf from node_modules at runtime instead of bundling it; it lazy-loads its PDF.js build.
   serverExternalPackages: ["unpdf"],
+  // /evals reads result files at request time; a deployment must ship them with the route.
+  outputFileTracingIncludes: {
+    "/evals": ["./evals/results/**/*", "./evals/score/dataset.jsonl"],
+  },
   experimental: {
     serverActions: {
       // CV uploads go through a Server Action (default limit 1 MB). The app itself caps PDFs at 5 MB;

@@ -26,6 +26,7 @@ export interface NormalizeResult {
   model: string;
   promptVersion: string;
   costUsd: number;
+  latencyMs: number;
   llmCallId: number | null;
 }
 
@@ -148,7 +149,7 @@ export function buildNormalizeRequest(input: NormalizeInput) {
 export async function normalizeJob(
   input: NormalizeInput,
   llm: LlmClient,
-  options: { runTag?: string; jobId?: number } = {},
+  options: { runTag?: string; jobId?: number; modelOverride?: string } = {},
 ): Promise<NormalizeResult> {
   const result = await llm.generateStructured({ ...buildNormalizeRequest(input), ...options });
   const { job, warnings } = cleanNormalizedJob(result.data, input);
@@ -158,6 +159,7 @@ export async function normalizeJob(
     model: result.servedModel,
     promptVersion: JOB_NORMALIZE_PROMPT_VERSION,
     costUsd: result.costUsd,
+    latencyMs: result.latencyMs,
     llmCallId: result.llmCallId,
   };
 }

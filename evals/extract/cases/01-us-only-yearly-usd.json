@@ -1,0 +1,56 @@
+{
+  "id": "01-us-only-yearly-usd",
+  "note": "US-only remote role; yearly USD range; traps: a learning budget figure, a team spread across US time zones (not an hours rule), AI tools used in passing.",
+  "input": {
+    "source": "greenhouse",
+    "title": "Senior Backend Engineer",
+    "company": "Lumen Ledger",
+    "location": "Remote - United States",
+    "postedAt": "2026-12-20T09:00:00Z",
+    "sourceFields": {},
+    "description": [
+      "Lumen Ledger builds accounting automation for small businesses.",
+      "This is a fully remote, full-time role. Candidates must be based in the United States and authorized to work there.",
+      "Our team is spread across US time zones.",
+      "",
+      "What you'll do",
+      "- Design and run Go services that process bank transactions",
+      "- Own our PostgreSQL schema and data migrations",
+      "",
+      "Requirements",
+      "- 6+ years of backend experience",
+      "- Strong Go and PostgreSQL",
+      "- Experience with AWS",
+      "",
+      "Nice to have: Kafka, Terraform",
+      "",
+      "Salary range: $150,000 - $180,000 per year, plus equity.",
+      "",
+      "Benefits: a $2,000 yearly learning budget and a home office stipend. We use AI coding assistants daily."
+    ]
+  },
+  "expected": {
+    "title": "Senior Backend Engineer",
+    "seniority": "senior",
+    "remote": "full",
+    "locationRestrictions": true,
+    "allowedRegions": [
+      "usa"
+    ],
+    "allowedCountries": [
+      "US"
+    ],
+    "workingHours.kind": "not_stated",
+    "employmentType": "full_time",
+    "salaryMin": 150000,
+    "salaryMax": 180000,
+    "salaryCurrency": "USD",
+    "salaryPeriod": "year",
+    "mustHaveSkills": [
+      "Go",
+      "PostgreSQL",
+      "AWS"
+    ],
+    "aiRelated": false
+  }
+}

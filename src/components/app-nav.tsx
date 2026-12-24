@@ -6,6 +6,8 @@ const NAV_ITEMS = [
   { href: "/jobs", label: "Jobs" },
   { href: "/jobs/new", label: "Paste a job" },
   { href: "/tracker", label: "Tracker" },
+  { href: "/costs", label: "Costs" },
+  { href: "/evals", label: "Evals" },
   { href: "/profile", label: "Profile" },
 ] as const;
 

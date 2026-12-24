@@ -1,0 +1,38 @@
+{
+  "id": "04-hybrid-warsaw-pln-b2b",
+  "note": "Hybrid role in Warsaw, monthly B2B pay in PLN with spaces as thousands separators, fixed office hours.",
+  "input": {
+    "source": "manual",
+    "title": "Mid Frontend Developer",
+    "company": "Kodeks Software",
+    "location": "Warsaw",
+    "postedAt": null,
+    "sourceFields": {},
+    "description": [
+      "Location: Warsaw, Poland — hybrid, 2 days a week in our office.",
+      "Contract: B2B contract.",
+      "Salary: 14 000 – 19 000 PLN net per month (B2B).",
+      "Must have: Angular, TypeScript, RxJS",
+      "Nice to have: NgRx, Cypress",
+      "3+ years of commercial experience with Angular.",
+      "Working hours: 9:00–17:00 CET, Monday to Friday."
+    ]
+  },
+  "expected": {
+    "seniority": "mid",
+    "remote": "hybrid",
+    "workingHours.kind": "fixed",
+    "workingHours.start": "09:00",
+    "workingHours.end": "17:00",
+    "employmentType": "contract",
+    "salaryMin": 14000,
+    "salaryMax": 19000,
+    "salaryCurrency": "PLN",
+    "salaryPeriod": "month",
+    "mustHaveSkills": [
+      "Angular",
+      "TypeScript",
+      "RxJS"
+    ]
+  }
+}

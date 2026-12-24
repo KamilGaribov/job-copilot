@@ -1,0 +1,42 @@
+{
+  "id": "06-overlap-us-eastern-part-time",
+  "note": "Remote for Europe or Africa, part-time, a 4-hour overlap window in US Eastern time, hourly USD.",
+  "input": {
+    "source": "weworkremotely",
+    "title": "Senior Full-Stack Engineer",
+    "company": "Tallyhost",
+    "location": "Europe, Africa",
+    "postedAt": "2026-12-22T08:00:00Z",
+    "sourceFields": {},
+    "description": [
+      "Remote, open to candidates in Europe or Africa.",
+      "Part-time: 20 hours per week.",
+      "You need at least 4 hours of overlap with US Eastern time, between 9am and 1pm ET.",
+      "Stack: Ruby on Rails, PostgreSQL, React. 5+ years of experience.",
+      "Pay: $60–$75 per hour."
+    ]
+  },
+  "expected": {
+    "seniority": "senior",
+    "remote": "full",
+    "allowedRegions": [
+      "europe",
+      "africa"
+    ],
+    "timezoneConstraint": true,
+    "workingHours.kind": "overlap",
+    "workingHours.start": "09:00",
+    "workingHours.end": "13:00",
+    "workingHours.overlapHours": 4,
+    "employmentType": "part_time",
+    "salaryMin": 60,
+    "salaryMax": 75,
+    "salaryCurrency": "USD",
+    "salaryPeriod": "hour",
+    "mustHaveSkills": [
+      "Ruby on Rails",
+      "PostgreSQL",
+      "React"
+    ]
+  }
+}

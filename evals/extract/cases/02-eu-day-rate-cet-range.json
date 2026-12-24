@@ -1,0 +1,41 @@
+{
+  "id": "02-eu-day-rate-cet-range",
+  "note": "EU contractor with a day rate in euros, a CET ± 2 h location range and flexible hours.",
+  "input": {
+    "source": "manual",
+    "title": "Senior React Developer",
+    "company": "Studio Brandt",
+    "location": null,
+    "postedAt": null,
+    "sourceFields": {},
+    "description": [
+      "Studio Brandt is a product studio hiring a senior contractor for a 6-month engagement, likely to be extended.",
+      "Remote within the EU. You must be located within CET ± 2 hours.",
+      "Hours are flexible: plan your own day.",
+      "Rate: €500–€600 per day.",
+      "Stack: React, TypeScript, GraphQL. Experience with Storybook is a plus."
+    ]
+  },
+  "expected": {
+    "seniority": "senior",
+    "remote": "full",
+    "locationRestrictions": true,
+    "allowedRegions": [
+      "eu_eea"
+    ],
+    "timezoneConstraint": true,
+    "candidateTimeZones.minUtcOffset": -1,
+    "candidateTimeZones.maxUtcOffset": 3,
+    "workingHours.kind": "flexible",
+    "employmentType": "contract",
+    "salaryMin": 500,
+    "salaryMax": 600,
+    "salaryCurrency": "EUR",
+    "salaryPeriod": "day",
+    "mustHaveSkills": [
+      "React",
+      "TypeScript",
+      "GraphQL"
+    ]
+  }
+}

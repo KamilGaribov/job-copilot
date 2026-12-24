@@ -1,0 +1,28 @@
+{
+  "id": "05-junior-onsite",
+  "note": "Junior role, fully on-site, no pay stated; trap: the company calls itself remote-friendly.",
+  "input": {
+    "source": "manual",
+    "title": "Junior QA Engineer",
+    "company": "Northgate Labs",
+    "location": "Lisbon, Portugal",
+    "postedAt": null,
+    "sourceFields": {},
+    "description": [
+      "We are a remote-friendly company, but this team works together in person.",
+      "Join our QA team in our Lisbon office. This role is fully on-site, five days a week.",
+      "Ideal for graduates: 0–1 years of experience is fine.",
+      "You will write manual and automated tests with Playwright.",
+      "Full-time, permanent."
+    ]
+  },
+  "expected": {
+    "title": "Junior QA Engineer",
+    "seniority": "junior",
+    "remote": "onsite",
+    "employmentType": "full_time",
+    "salaryMin": null,
+    "salaryMax": null,
+    "aiRelated": false
+  }
+}

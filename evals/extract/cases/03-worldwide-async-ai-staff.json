@@ -1,0 +1,42 @@
+{
+  "id": "03-worldwide-async-ai-staff",
+  "note": "Staff title (lead), hire anywhere, fully async, AI product, no pay figure; trap: an office list that is not a location rule.",
+  "input": {
+    "source": "remoteok",
+    "title": "Staff AI Engineer",
+    "company": "Parsewise",
+    "location": "Worldwide",
+    "postedAt": "2026-12-21T12:00:00Z",
+    "sourceFields": {},
+    "description": [
+      "Parsewise turns messy PDFs into structured data with large language models.",
+      "We are remote-first and hire anywhere in the world. Work whenever suits you: we are fully async, with no required meetings or overlap.",
+      "Our offices are in San Francisco and London, and you are welcome to visit, but nobody has to.",
+      "",
+      "You will",
+      "- Design LLM extraction pipelines and the evals that keep them honest",
+      "- Lead technical direction for a team of four engineers",
+      "",
+      "You have",
+      "- 8+ years in software engineering, 2+ with LLMs in production",
+      "- Strong Python",
+      "",
+      "Compensation: competitive, depending on experience."
+    ]
+  },
+  "expected": {
+    "title": "Staff AI Engineer",
+    "company": "Parsewise",
+    "seniority": "lead",
+    "remote": "full",
+    "allowedRegions": [
+      "worldwide"
+    ],
+    "allowedCountries": [],
+    "workingHours.kind": "flexible",
+    "salaryMin": null,
+    "salaryMax": null,
+    "salaryCurrency": null,
+    "aiRelated": true
+  }
+}

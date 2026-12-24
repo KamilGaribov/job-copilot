@@ -406,6 +406,8 @@ export interface JobCounts {
   strong: number;
   possible: number;
   opened: number;
+  /** Strong matches whose score was written today (Baku). */
+  strongToday: number;
 }
 
 export async function getJobCounts(db: Db, maxAgeDays: number): Promise<JobCounts> {
@@ -420,10 +422,11 @@ export async function getJobCounts(db: Db, maxAgeDays: number): Promise<JobCount
       strong: sql<number>`(count(*) filter (where ${jobs.hardFilterPassed} and ${jobs.verdict} = 'strong'))::int`,
       possible: sql<number>`(count(*) filter (where ${jobs.hardFilterPassed} and ${jobs.verdict} = 'possible'))::int`,
       opened: sql<number>`(count(*) filter (where ${jobs.openedAt} is not null))::int`,
+      strongToday: sql<number>`(count(*) filter (where ${jobs.hardFilterPassed} and ${jobs.verdict} = 'strong' and (${jobs.scoredAt} at time zone 'Asia/Baku')::date = (now() at time zone 'Asia/Baku')::date))::int`,
     })
     .from(jobs)
     .where(or(isNull(jobs.postedAt), sql`${jobs.postedAt} >= now() - make_interval(days => ${maxAgeDays})`));
-  return row ?? { normalized: 0, passed: 0, filteredOut: 0, flexible: 0, manual: 0, scored: 0, strong: 0, possible: 0, opened: 0 };
+  return row ?? { normalized: 0, passed: 0, filteredOut: 0, flexible: 0, manual: 0, scored: 0, strong: 0, possible: 0, opened: 0, strongToday: 0 };
 }
 
 export async function getJobSummary(db: Db, jobId: number) {

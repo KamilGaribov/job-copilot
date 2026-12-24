@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
 import { APPLICATION_STATUSES, getTrackerCounts } from "@/db/queries/applications";
+import { getCostTotals } from "@/db/queries/costs";
 import { getJobCounts } from "@/db/queries/jobs";
 import { getSourceSummary } from "@/db/queries/jobs-raw";
 import { getSystemStatus } from "@/db/queries/system";
@@ -19,10 +20,11 @@ export default function DashboardPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Pipeline counts. Weekly spend arrives with the costs page (Milestone 7).
-        </p>
+        <p className="text-sm text-muted-foreground">Today&apos;s new matches, applications, spend and pipeline counts.</p>
       </div>
+      <Suspense fallback={<LoadingCard title="Today" />}>
+        <TodayStrip />
+      </Suspense>
       <div className="grid gap-6 md:grid-cols-2">
         <Suspense fallback={<LoadingCard title="Jobs" />}>
           <JobsCard />
@@ -52,6 +54,33 @@ function LoadingCard({ title }: { title: string }) {
         <CardDescription>Loading…</CardDescription>
       </CardHeader>
     </Card>
+  );
+}
+
+/** The three numbers to check each morning: new strong matches, follow-ups due, spend this week. */
+async function TodayStrip() {
+  await connection();
+  const db = getDb();
+  // A database outage is shown by the status card below; here it just hides the numbers.
+  const [counts, tracker, costs] = await Promise.all([
+    getJobCounts(db, MAX_POSTING_AGE_DAYS).catch(() => null),
+    getTrackerCounts(db).catch(() => null),
+    getCostTotals(db).catch(() => null),
+  ]);
+  const tiles = [
+    { label: "Strong matches scored today", value: counts?.strongToday ?? "—", href: "/jobs?verdict=strong" },
+    { label: "Follow-ups due", value: tracker?.followUpsDue ?? "—", href: "/tracker" },
+    { label: "Spend this week", value: costs ? `$${costs.weekUsd.toFixed(2)}` : "—", href: "/costs" },
+  ];
+  return (
+    <div className="grid gap-4 sm:grid-cols-3">
+      {tiles.map((tile) => (
+        <Link key={tile.label} href={tile.href} className="rounded-xl border p-4 transition-colors hover:bg-muted/50">
+          <p className="text-sm text-muted-foreground">{tile.label}</p>
+          <p className="text-2xl font-semibold tabular-nums">{tile.value}</p>
+        </Link>
+      ))}
+    </div>
   );
 }
 

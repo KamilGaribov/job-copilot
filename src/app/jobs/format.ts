@@ -96,3 +96,10 @@ export function formatFollowUp(inDays: number | null): string | null {
   if (inDays < 0) return `Follow-up overdue by ${-inDays} day${inDays === -1 ? "" : "s"}`;
   return `Follow up in ${inDays} day${inDays === 1 ? "" : "s"}`;
 }
+
+const DAY_MONTH_TIME = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Baku" });
+
+/** "24 Dec, 14:10" in Baku time. */
+export function formatDateTime(date: Date): string {
+  return DAY_MONTH_TIME.format(date);
+}

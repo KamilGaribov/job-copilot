@@ -1,0 +1,39 @@
+{
+  "id": "10-india-lpa",
+  "note": "India only; pay in lakhs per annum (₹25–35 LPA = 2,500,000–3,500,000 INR a year); trap: a bonus percentage.",
+  "input": {
+    "source": "manual",
+    "title": "Senior Data Engineer",
+    "company": "Kiranpath",
+    "location": "India",
+    "postedAt": null,
+    "sourceFields": {},
+    "description": [
+      "Remote (India only).",
+      "CTC: ₹25–35 LPA.",
+      "Plus an annual performance bonus of up to 15%.",
+      "Must have: Python, Apache Spark, Airflow, SQL.",
+      "Nice to have: dbt.",
+      "7+ years of experience. Full-time."
+    ]
+  },
+  "expected": {
+    "seniority": "senior",
+    "remote": "full",
+    "allowedCountries": [
+      "IN"
+    ],
+    "workingHours.kind": "not_stated",
+    "employmentType": "full_time",
+    "salaryMin": 2500000,
+    "salaryMax": 3500000,
+    "salaryCurrency": "INR",
+    "salaryPeriod": "year",
+    "mustHaveSkills": [
+      "Python",
+      "Apache Spark",
+      "Airflow",
+      "SQL"
+    ]
+  }
+}

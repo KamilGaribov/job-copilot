@@ -11,7 +11,8 @@ import { PROFILE_ID } from "./profile";
  * `<=>` is cosine distance, so 1 - distance is cosine similarity (1 = same direction).
  */
 
-const fresh = (maxAgeDays: number) =>
+/** Posted within maxAgeDays, or with no posting date (unknown dates pass, like every unknown). */
+export const fresh = (maxAgeDays: number) =>
   or(isNull(jobs.postedAt), sql`${jobs.postedAt} >= now() - make_interval(days => ${maxAgeDays})`) as SQL;
 
 /** The prefilter rank from config: a weighted mix of the best and the mean CV item similarity. */

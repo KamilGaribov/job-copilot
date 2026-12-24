@@ -1,0 +1,41 @@
+{
+  "id": "08-recruiter-latam-hourly",
+  "note": "A recruiter's post: the client is not named; LATAM only; hourly USD contract; core hours as an overlap window.",
+  "input": {
+    "source": "manual",
+    "title": "Mid-level React Native Developer",
+    "company": null,
+    "location": null,
+    "postedAt": null,
+    "sourceFields": {},
+    "description": [
+      "Our client, a fast-growing fintech company, is looking for a React Native developer.",
+      "100% remote for candidates based in Latin America.",
+      "Long-term contract, paid in USD: $35–$45 per hour.",
+      "Requirements: 3+ years with React Native, TypeScript, Redux.",
+      "Core hours: 11:00–15:00 EST, the rest of the day is yours."
+    ]
+  },
+  "expected": {
+    "company": null,
+    "seniority": "mid",
+    "remote": "full",
+    "allowedRegions": [
+      "latam"
+    ],
+    "workingHours.kind": "overlap",
+    "workingHours.overlapHours": 4,
+    "employmentType": "contract",
+    "salaryMin": 35,
+    "salaryMax": 45,
+    "salaryCurrency": "USD",
+    "salaryPeriod": "hour",
+    "mustHaveSkills": [
+      "React Native",
+      "TypeScript",
+      "Redux"
+    ],
+    "workingHours.start": "11:00",
+    "workingHours.end": "15:00"
+  }
+}
